@@ -1,0 +1,1085 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+// ============================================================================
+// 1. 数据模型
+// ============================================================================
+
+class UserProfile {
+  final String userId;
+  final String nickname;
+  final String roleText;
+  final String avatar;
+  final String cacheSize;
+  final String version;
+
+  UserProfile({
+    required this.userId,
+    required this.nickname,
+    required this.roleText,
+    required this.avatar,
+    required this.cacheSize,
+    required this.version,
+  });
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) {
+    return UserProfile(
+      userId: json['userId'] ?? '',
+      nickname: json['nickname'] ?? '',
+      roleText: json['roleText'] ?? '普通用户',
+      avatar: json['avatar'] ?? '',
+      cacheSize: json['cacheSize'] ?? '0 MB',
+      version: json['version'] ?? 'v1.0.0',
+    );
+  }
+}
+
+class AdTaskItem {
+  final int index;
+  final String title;
+  final String rewardDesc;
+  final String status; // completed | in_progress | locked
+
+  AdTaskItem({
+    required this.index,
+    required this.title,
+    required this.rewardDesc,
+    required this.status,
+  });
+
+  factory AdTaskItem.fromJson(Map<String, dynamic> json) {
+    return AdTaskItem(
+      index: json['index'] ?? 1,
+      title: json['title'] ?? '',
+      rewardDesc: json['rewardDesc'] ?? '',
+      status: json['status'] ?? 'locked',
+    );
+  }
+}
+
+class TaskCenterData {
+  final int targetCount;
+  final int completedCount;
+  final bool todayUnlimited;
+  final List<AdTaskItem> tasks;
+
+  TaskCenterData({
+    required this.targetCount,
+    required this.completedCount,
+    required this.todayUnlimited,
+    required this.tasks,
+  });
+
+  factory TaskCenterData.fromJson(Map<String, dynamic> json) {
+    return TaskCenterData(
+      targetCount: json['targetCount'] ?? 3,
+      completedCount: json['completedCount'] ?? 0,
+      todayUnlimited: json['todayUnlimited'] ?? false,
+      tasks: (json['tasks'] as List? ?? []).map((e) => AdTaskItem.fromJson(e)).toList(),
+    );
+  }
+}
+
+// ============================================================================
+// 2. 用户与任务 API 服务
+// ============================================================================
+
+class UserApiService {
+  static const String baseUrl = 'https://your-backend-domain.com';
+  static const bool enableMockFallback = true;
+
+  static Future<UserProfile> fetchProfile() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/api/user/profile')).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        return UserProfile.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+      }
+      throw Exception('HTTP ${res.statusCode}');
+    } catch (e) {
+      if (enableMockFallback) {
+        await Future.delayed(const Duration(milliseconds: 200));
+        return UserProfile(
+          userId: 'u1',
+          nickname: 'ID锁',
+          roleText: '普通用户',
+          avatar: '',
+          cacheSize: '74.7 MB',
+          version: 'v1.1.7',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  static Future<TaskCenterData> fetchTaskCenter() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/api/task/center')).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        return TaskCenterData.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+      }
+      throw Exception('HTTP ${res.statusCode}');
+    } catch (e) {
+      if (enableMockFallback) {
+        await Future.delayed(const Duration(milliseconds: 200));
+        return TaskCenterData(
+          targetCount: 3,
+          completedCount: 1,
+          todayUnlimited: false,
+          tasks: [
+            AdTaskItem(index: 1, title: '观看第 1 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'completed'),
+            AdTaskItem(index: 2, title: '观看第 2 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'in_progress'),
+            AdTaskItem(index: 3, title: '观看第 3 个广告', rewardDesc: '完成后可阅读至当天结束', status: 'locked'),
+          ],
+        );
+      }
+      rethrow;
+    }
+  }
+}
+
+// ============================================================================
+// 3. 我的主页面 (MinePage)
+// ============================================================================
+
+class MinePage extends StatefulWidget {
+  const MinePage({super.key});
+
+  @override
+  State<MinePage> createState() => _MinePageState();
+}
+
+class _MinePageState extends State<MinePage> {
+  UserProfile? _profile;
+  bool _loading = true;
+  bool _isDarkMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() => _loading = true);
+    try {
+      final data = await UserApiService.fetchProfile();
+      if (!mounted) return;
+      setState(() {
+        _profile = data;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading || _profile == null) {
+      return const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)));
+    }
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFFEFB6),
+            Color(0xFFFFF9E8),
+            Color(0xFFF8F8F8),
+            Color(0xFFF8F8F8),
+          ],
+          stops: [0.0, 0.22, 0.36, 1.0],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            children: [
+              const SizedBox(height: 8),
+              // 右上角日/夜间切换
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: () => setState(() => _isDarkMode = !_isDarkMode),
+                    child: Container(
+                      width: 54,
+                      height: 30,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.85),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: _isDarkMode ? Colors.grey[300] : const Color(0xFFF5C644),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Icon(Icons.wb_sunny, size: 16, color: Color(0xFF222222)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              // 用户头部信息
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => UserHomePage(profile: _profile!)),
+                    );
+                  },
+                  child: Row(
+                    children: [
+                      const _CartoonAvatar(size: 64),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _profile!.nickname,
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF222222),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _profile!.roleText,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Color(0xFF7A7A7A),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: Color(0xFF888888), size: 22),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              // 会员权益中心卡片
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F5F5),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF5A623),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          'S',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15, fontStyle: FontStyle.italic),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Text(
+                                '会员权益中心',
+                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: const Color(0xFFE5C158), width: 1.2),
+                                ),
+                                child: const Text(
+                                  'VIP',
+                                  style: TextStyle(
+                                    color: Color(0xFFD9A326),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          const Text(
+                            '享受专属铭牌、尊享线路以及免除广告',
+                            style: TextStyle(fontSize: 13, color: Color(0xFF888888)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              // 功能菜单卡片
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  children: [
+                    _buildMenuItem('任务中心', trailingText: '阅读奖励', onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const TaskCenterPage()),
+                      );
+                    }),
+                    _buildDivider(),
+                    _buildMenuItem('我的消息'),
+                    _buildDivider(),
+                    _buildMenuItem('意见反馈'),
+                    _buildDivider(),
+                    _buildMenuItem('清理缓存', trailingText: _profile!.cacheSize, onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('缓存已清理'), duration: Duration(milliseconds: 700)),
+                      );
+                    }),
+                    _buildDivider(),
+                    _buildMenuItem('用户协议'),
+                    _buildDivider(),
+                    _buildMenuItem('隐私政策'),
+                    _buildDivider(),
+                    _buildMenuItem('关于应用', trailingText: _profile!.version),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 30),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDivider() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16),
+      child: Divider(height: 1, thickness: 1, color: Color(0xFFF2F2F2)),
+    );
+  }
+
+  Widget _buildMenuItem(String title, {String? trailingText, VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap ?? () {},
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+        child: Row(
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF222222),
+              ),
+            ),
+            const Spacer(),
+            if (trailingText != null) ...[
+              Text(
+                trailingText,
+                style: const TextStyle(fontSize: 14, color: Color(0xFF999999)),
+              ),
+              const SizedBox(width: 6),
+            ],
+            const Icon(Icons.chevron_right, size: 19, color: Color(0xFF999999)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 4. 任务中心页面 (TaskCenterPage)
+// ============================================================================
+
+class TaskCenterPage extends StatefulWidget {
+  const TaskCenterPage({super.key});
+
+  @override
+  State<TaskCenterPage> createState() => _TaskCenterPageState();
+}
+
+class _TaskCenterPageState extends State<TaskCenterPage> {
+  TaskCenterData? _data;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final res = await UserApiService.fetchTaskCenter();
+    if (!mounted) return;
+    setState(() {
+      _data = res;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F8F8),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF8F8F8),
+        elevation: 0,
+        centerTitle: true,
+        leading: const Icon(Icons.chevron_left, color: Color(0xFF222222), size: 28),
+        title: const Text(
+          '任务中心',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
+        ),
+      ),
+      body: _loading || _data == null
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)))
+          : SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
+              child: Column(
+                children: [
+                  // 头部激励区
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                    child: Row(
+                      children: [
+                        // 荷包蛋/太阳图形
+                        const _EggSunIllustration(),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              RichText(
+                                text: TextSpan(
+                                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF222222)),
+                                  children: [
+                                    const TextSpan(text: '完成 '),
+                                    TextSpan(
+                                      text: '${_data!.targetCount}',
+                                      style: const TextStyle(fontSize: 24, color: Color(0xFFF5C644)),
+                                    ),
+                                    const TextSpan(text: ' 个广告任务'),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              RichText(
+                                text: const TextSpan(
+                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF666666)),
+                                  children: [
+                                    TextSpan(text: '立即解锁 '),
+                                    TextSpan(text: '当日无限畅读', style: TextStyle(color: Color(0xFFF5C644))),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                '您今天还未完成过任务',
+                                style: TextStyle(fontSize: 13.5, color: Color(0xFF888888)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // 任务说明卡片
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '任务说明',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '广告解锁说明前2次广告各得30分钟阅读，第3次解锁当天全天。\n需完整看完并完成任务才计数，奖励可能延迟1-5分钟，两次请间隔几分钟，连续刷会减收益。\n\n看不了广告？\n多数是手动限制了App权限，导致广告SDK无法正常加载。\n请到设置→应用→本App，把你之前关闭的权限重新打开。\n我们不收集你的任何信息（仅保留注册时填写的内容），位置等其他权限是广告联盟获取的，与我们无关。广告均为正规合规广告，可放心观看。\n仍无法观看请卸载后从官网重装：www.lizimh.com',
+                          style: TextStyle(fontSize: 14, color: Color(0xFF555555), height: 1.45),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFF5C644),
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            ),
+                            onPressed: () {},
+                            child: const Text(
+                              '观看广告',
+                              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Color(0xFF222222)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  // 任务进度卡片
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              '任务进度',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
+                            ),
+                            Text(
+                              '${_data!.completedCount} / ${_data!.targetCount}',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        // 3步进度条
+                        _buildStepProgress(),
+                        const SizedBox(height: 20),
+                        const Divider(height: 1, color: Color(0xFFF2F2F2)),
+                        ..._data!.tasks.map((task) => _buildTaskRow(task)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildStepProgress() {
+    return Row(
+      children: [
+        _buildStepNode(
+          label: '已完成',
+          isCompleted: true,
+          isCurrent: false,
+          isLocked: false,
+          number: 1,
+        ),
+        Expanded(child: Container(height: 1.5, color: const Color(0xFFEEEEEE))),
+        _buildStepNode(
+          label: '进行中',
+          isCompleted: false,
+          isCurrent: true,
+          isLocked: false,
+          number: 2,
+        ),
+        Expanded(child: Container(height: 1.5, color: const Color(0xFFEEEEEE))),
+        _buildStepNode(
+          label: '未解锁',
+          isCompleted: false,
+          isCurrent: false,
+          isLocked: true,
+          number: 3,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepNode({
+    required String label,
+    required bool isCompleted,
+    required bool isCurrent,
+    required bool isLocked,
+    required int number,
+  }) {
+    Color labelColor = isCompleted || isCurrent ? const Color(0xFFF5C644) : const Color(0xFF888888);
+    return Column(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isCompleted
+                ? const Color(0xFFF5C644)
+                : isLocked
+                    ? const Color(0xFFF2F2F2)
+                    : Colors.white,
+            border: isCurrent
+                ? Border.all(color: const Color(0xFFF5C644), width: 1.8)
+                : null,
+          ),
+          alignment: Alignment.center,
+          child: isCompleted
+              ? const Icon(Icons.check, size: 20, color: Color(0xFF222222))
+              : isLocked
+                  ? const Icon(Icons.lock_outline, size: 18, color: Color(0xFF888888))
+                  : Text(
+                      '$number',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFFF5C644)),
+                    ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          style: TextStyle(fontSize: 12.5, color: labelColor, fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTaskRow(AdTaskItem task) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.title,
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Color(0xFF222222)),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      task.rewardDesc,
+                      style: const TextStyle(fontSize: 13.5, color: Color(0xFF888888)),
+                    ),
+                  ],
+                ),
+              ),
+              if (task.status == 'completed')
+                Row(
+                  children: [
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: const BoxDecoration(color: Color(0xFFF5C644), shape: BoxShape.circle),
+                      child: const Icon(Icons.check, size: 12, color: Colors.white),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text('已完成', style: TextStyle(color: Color(0xFFF5C644), fontWeight: FontWeight.w700, fontSize: 14)),
+                  ],
+                )
+              else if (task.status == 'in_progress')
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF5C644),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    '观看广告',
+                    style: TextStyle(color: Color(0xFF222222), fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                )
+              else
+                const Row(
+                  children: [
+                    Icon(Icons.lock_outline, size: 16, color: Color(0xFF666666)),
+                    SizedBox(width: 4),
+                    Text('未解锁', style: TextStyle(color: Color(0xFF666666), fontSize: 14)),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: Color(0xFFF2F2F2)),
+      ],
+    );
+  }
+}
+
+// ============================================================================
+// 5. 个人主页：漫单与动态 (UserHomePage)
+// ============================================================================
+
+class UserHomePage extends StatefulWidget {
+  final UserProfile profile;
+  const UserHomePage({super.key, required this.profile});
+
+  @override
+  State<UserHomePage> createState() => _UserHomePageState();
+}
+
+class _UserHomePageState extends State<UserHomePage> {
+  // 0: 漫单, 1: 动态
+  int _mainTab = 0;
+  // 0: 创建, 1: 收藏
+  int _bookSubTab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFA6A6A6),
+      body: Stack(
+        children: [
+          // 顶部灰色背景 + 超大荷包蛋抽象图形
+          Container(
+            height: 290,
+            width: double.infinity,
+            color: const Color(0xFFA6A6A6),
+            child: CustomPaint(
+              painter: _BigEggBackgroundPainter(),
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    // 返回按钮
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        icon: const Icon(Icons.chevron_left, color: Colors.white, size: 30),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const _CartoonAvatar(size: 64),
+                    const SizedBox(height: 10),
+                    Text(
+                      widget.profile.nickname,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.35),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.edit, size: 14, color: Colors.white),
+                          SizedBox(width: 4),
+                          Text('编辑个人信息', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 下半部分白色圆角内容区
+          Positioned.fill(
+            top: 255,
+            child: Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 14),
+                  // 漫单 / 动态 主Tab
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildMainTabItem('漫单', 0),
+                      _buildMainTabItem('动态', 1),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  if (_mainTab == 0) _buildBookSubTabs(),
+                  Expanded(child: _buildTabContent()),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMainTabItem(String title, int index) {
+    final isSelected = _mainTab == index;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _mainTab = index),
+      child: Column(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
+              color: isSelected ? const Color(0xFF222222) : const Color(0xFF777777),
+            ),
+          ),
+          const SizedBox(height: 5),
+          if (isSelected)
+            Container(width: 16, height: 3, decoration: BoxDecoration(color: const Color(0xFFF5C644), borderRadius: BorderRadius.circular(2)))
+          else
+            const SizedBox(height: 3),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBookSubTabs() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => setState(() => _bookSubTab = 0),
+            child: Text(
+              '创建',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: _bookSubTab == 0 ? const Color(0xFFF5C644) : const Color(0xFF666666),
+              ),
+            ),
+          ),
+          const SizedBox(width: 32),
+          GestureDetector(
+            onTap: () => setState(() => _bookSubTab = 1),
+            child: Text(
+              '收藏',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: _bookSubTab == 1 ? const Color(0xFFF5C644) : const Color(0xFF666666),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabContent() {
+    if (_mainTab == 1) {
+      return const Center(
+        child: Text('还没有发布动态', style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
+      );
+    }
+    if (_bookSubTab == 1) {
+      return const Center(
+        child: Text('还没有收藏漫单', style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
+      );
+    }
+    // 创建漫单
+    return Column(
+      children: [
+        const SizedBox(height: 22),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Row(
+            children: [
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEEEEE),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.add, size: 30, color: Color(0xFF666666)),
+              ),
+              const SizedBox(width: 14),
+              const Text(
+                '新建漫单',
+                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 65),
+        const Text(
+          '还没有创建漫单',
+          style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
+      ],
+    );
+  }
+}
+
+// ============================================================================
+// 6. 公共绘制组件（卡通头像 / 荷包蛋插画 / 背景大荷包蛋）
+// ============================================================================
+
+class _CartoonAvatar extends StatelessWidget {
+  final double size;
+  const _CartoonAvatar({required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+      ),
+      child: ClipOval(
+        child: CustomPaint(painter: _CartoonFacePainter()),
+      ),
+    );
+  }
+}
+
+class _CartoonFacePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final black = Paint()
+      ..color = const Color(0xFF111111)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.045
+      ..strokeCap = StrokeCap.round;
+
+    // 头发轮廓（左侧弧形）
+    final hairPath = Path()
+      ..moveTo(size.width * 0.45, size.height * 0.22)
+      ..quadraticBezierTo(size.width * 0.18, size.height * 0.12, size.width * 0.18, size.height * 0.45)
+      ..quadraticBezierTo(size.width * 0.16, size.height * 0.7, size.width * 0.3, size.height * 0.78);
+    canvas.drawPath(hairPath, black);
+
+    // 脸部圆框
+    final faceRect = Rect.fromCenter(
+      center: Offset(size.width * 0.56, size.height * 0.52),
+      width: size.width * 0.48,
+      height: size.height * 0.48,
+    );
+    canvas.drawOval(faceRect, black);
+
+    // 眼睛
+    final dotPaint = Paint()..color = const Color(0xFF111111);
+    canvas.drawCircle(Offset(size.width * 0.5, size.height * 0.46), size.width * 0.025, dotPaint);
+    canvas.drawCircle(Offset(size.width * 0.64, size.height * 0.46), size.width * 0.025, dotPaint);
+
+    // 张嘴胡子/嘴巴椭圆
+    final mouthRect = Rect.fromCenter(
+      center: Offset(size.width * 0.56, size.height * 0.63),
+      width: size.width * 0.18,
+      height: size.height * 0.14,
+    );
+    canvas.drawOval(mouthRect, black);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _EggSunIllustration extends StatelessWidget {
+  const _EggSunIllustration();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 68,
+      height: 56,
+      child: CustomPaint(painter: _EggSunPainter()),
+    );
+  }
+}
+
+class _EggSunPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final borderPaint = Paint()
+      ..color = const Color(0xFF222222)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4;
+    final yellowPaint = Paint()..color = const Color(0xFFF5C644);
+
+    // 黄色蛋白/蛋黄块
+    final ovalRect = Rect.fromLTWH(4, 12, size.width - 8, size.height - 16);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(ovalRect));
+    canvas.drawCircle(Offset(size.width * 0.62, size.height * 0.52), 20, yellowPaint);
+    canvas.restore();
+    canvas.drawOval(ovalRect, borderPaint);
+
+    // 左上角三条小光芒
+    final rayPaint = Paint()
+      ..color = const Color(0xFFF5C644)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(2, 4), const Offset(6, 8), rayPaint);
+    canvas.drawLine(const Offset(10, 0), const Offset(11, 5), rayPaint);
+    canvas.drawLine(const Offset(18, 2), const Offset(16, 7), rayPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _BigEggBackgroundPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.44);
+    final borderPaint = Paint()
+      ..color = const Color(0xFF111111)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 26;
+    final yellowPaint = Paint()..color = const Color(0xFFB59B1E);
+
+    final eggPath = Path()
+      ..addOval(Rect.fromCenter(center: center, width: size.width * 0.76, height: size.height * 0.62));
+
+    canvas.save();
+    canvas.clipPath(eggPath);
+    canvas.drawCircle(Offset(size.width * 0.58, size.height * 0.42), size.width * 0.28, yellowPaint);
+    canvas.restore();
+    canvas.drawPath(eggPath, borderPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
