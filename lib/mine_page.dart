@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'auth_service.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -99,6 +100,17 @@ class UserApiService {
   }
 
   static Future<UserProfile> fetchProfile() async {
+    // 未登录时显示游客状态（避免误显示 Mock 账号）
+    if (ApiConfig.authToken.isEmpty) {
+      return UserProfile(
+        userId: '',
+        nickname: '未登录',
+        roleText: '点击登录账号',
+        avatar: '',
+        cacheSize: '0 MB',
+        version: 'v1.1.7',
+      );
+    }
     try {
       // 对接 maccms-go：v1/user/info
       final res = await http
@@ -125,11 +137,11 @@ class UserApiService {
       if (enableMockFallback) {
         await Future.delayed(const Duration(milliseconds: 200));
         return UserProfile(
-          userId: 'u1',
-          nickname: 'ID锁',
-          roleText: '普通用户',
+          userId: '',
+          nickname: '未登录',
+          roleText: '登录后同步账号信息',
           avatar: '',
-          cacheSize: '74.7 MB',
+          cacheSize: '0 MB',
           version: 'v1.1.7',
         );
       }
@@ -240,6 +252,93 @@ class _MinePageState extends State<MinePage> {
     }
   }
 
+  Future<void> _showLoginDialog() async {
+    final usernameCtrl = TextEditingController();
+    final passwordCtrl = TextEditingController();
+    bool submitting = false;
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('登录'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: usernameCtrl,
+                    decoration: const InputDecoration(labelText: '用户名'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: passwordCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: '密码'),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.pop(context, false),
+                  child: const Text('取消'),
+                ),
+                ElevatedButton(
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          final username = usernameCtrl.text.trim();
+                          final password = passwordCtrl.text;
+                          if (username.isEmpty || password.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('请输入用户名和密码')),
+                            );
+                            return;
+                          }
+                          setDialogState(() => submitting = true);
+                          final res = await AuthService.login(username: username, password: password);
+                          if (!context.mounted) return;
+                          if (res.ok) {
+                            Navigator.pop(context, true);
+                          } else {
+                            setDialogState(() => submitting = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(res.message)),
+                            );
+                          }
+                        },
+                  child: submitting
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('登录'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    usernameCtrl.dispose();
+    passwordCtrl.dispose();
+
+    if (result == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('登录成功')),
+      );
+      _loadProfile();
+    }
+  }
+
+  Future<void> _logout() async {
+    await AuthService.logout();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已退出登录')),
+    );
+    _loadProfile();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading || _profile == null) {
@@ -302,6 +401,10 @@ class _MinePageState extends State<MinePage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: GestureDetector(
                   onTap: () {
+                    if (!AuthService.isLoggedIn) {
+                      _showLoginDialog();
+                      return;
+                    }
                     Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => UserHomePage(profile: _profile!)),
@@ -446,6 +549,18 @@ class _MinePageState extends State<MinePage> {
                     _buildMenuItem('隐私政策'),
                     _buildDivider(),
                     _buildMenuItem('关于应用', trailingText: _profile!.version),
+                    _buildDivider(),
+                    _buildMenuItem(
+                      AuthService.isLoggedIn ? '退出登录' : '登录账号',
+                      trailingText: AuthService.isLoggedIn ? '已登录' : '未登录',
+                      onTap: () {
+                        if (AuthService.isLoggedIn) {
+                          _logout();
+                        } else {
+                          _showLoginDialog();
+                        }
+                      },
+                    ),
                   ],
                 ),
               ),
