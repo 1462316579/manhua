@@ -1,0 +1,897 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import 'api_config.dart';
+
+// ============================================================================
+// 1. 数据模型
+// ============================================================================
+
+class ChapterItem {
+  final String id;
+  final String title;
+
+  ChapterItem({required this.id, required this.title});
+
+  factory ChapterItem.fromJson(Map<String, dynamic> json) {
+    return ChapterItem(
+      id: json['id']?.toString() ?? '',
+      title: json['title'] ?? '',
+    );
+  }
+}
+
+class ComicChaptersResponse {
+  final String comicId;
+  final String comicTitle;
+  final List<String> lines;
+  final List<ChapterItem> chapters;
+
+  ComicChaptersResponse({
+    required this.comicId,
+    required this.comicTitle,
+    required this.lines,
+    required this.chapters,
+  });
+
+  factory ComicChaptersResponse.fromJson(Map<String, dynamic> json) {
+    return ComicChaptersResponse(
+      comicId: json['comicId'] ?? '',
+      comicTitle: json['comicTitle'] ?? '',
+      lines: List<String>.from(json['lines'] ?? ['默认线路']),
+      chapters: (json['chapters'] as List? ?? []).map((e) => ChapterItem.fromJson(e)).toList(),
+    );
+  }
+}
+
+class ChapterContentResponse {
+  final String chapterId;
+  final String chapterTitle;
+  final List<String> images;
+
+  ChapterContentResponse({
+    required this.chapterId,
+    required this.chapterTitle,
+    required this.images,
+  });
+
+  factory ChapterContentResponse.fromJson(Map<String, dynamic> json) {
+    return ChapterContentResponse(
+      chapterId: json['chapterId'] ?? '',
+      chapterTitle: json['chapterTitle'] ?? '',
+      images: List<String>.from(json['images'] ?? []),
+    );
+  }
+}
+
+// ============================================================================
+// 2. 阅读器 API 服务
+// ============================================================================
+
+class ReaderApiService {
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const bool enableMockFallback = ApiConfig.enableMockFallback;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
+
+  static Future<ComicChaptersResponse> fetchChapters(String comicId) async {
+    try {
+      // 对接 maccms-go：manga/get_detail（包含章节信息）
+      final res = await http
+          .get(Uri.parse('$baseUrl/manga/get_detail').replace(queryParameters: {'id': comicId}))
+          .timeout(_timeout);
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if ((json['code'] ?? 0) != 1) throw Exception(json['msg'] ?? 'error');
+        final data = Map<String, dynamic>.from((json['data'] ?? {}) as Map);
+        final comicTitle = (data['manga_name'] ?? data['comicTitle'] ?? '').toString();
+
+        // maccms-go 章节结构：manga_chapter_list = [{sid,from,url,...}]
+        final chapterListRaw = (data['manga_chapter_list'] as List? ?? []);
+        final lines = <String>[];
+        final chapters = <ChapterItem>[];
+
+        for (final src in chapterListRaw) {
+          if (src is! Map) continue;
+          final from = (src['from'] ?? '默认线路').toString();
+          if (from.isNotEmpty) lines.add(from);
+          final url = (src['url'] ?? '').toString();
+          // url 常见格式："第1话$xxx#第2话$xxx" 或 JSON/其它格式；做 best-effort 解析
+          if (url.isNotEmpty && chapters.isEmpty) {
+            for (final seg in url.split('#')) {
+              final parts = seg.split('\$');
+              if (parts.isEmpty) continue;
+              final title = parts[0].trim();
+              final id = parts.length > 1 ? parts[1].trim() : title;
+              if (title.isNotEmpty) {
+                chapters.add(ChapterItem(id: id.isNotEmpty ? id : title, title: title));
+              }
+            }
+          }
+        }
+
+        if (chapters.isNotEmpty) {
+          return ComicChaptersResponse(
+            comicId: comicId,
+            comicTitle: comicTitle.isNotEmpty ? comicTitle : '漫画',
+            lines: lines.isNotEmpty ? lines : ['默认线路'],
+            chapters: chapters,
+          );
+        }
+        // 若后端没有可解析章节，回退 mock
+        throw Exception('no chapters');
+      }
+      throw Exception('HTTP ${res.statusCode}');
+    } catch (e) {
+      if (enableMockFallback) {
+        await Future.delayed(const Duration(milliseconds: 200));
+        return _mockChapters(comicId);
+      }
+      rethrow;
+    }
+  }
+
+  static Future<ChapterContentResponse> fetchChapterContent({
+    required String comicId,
+    required String chapterId,
+    required String line,
+  }) async {
+    try {
+      // maccms-go 漫画图片内容接口因站点/源不同差异较大，这里预留对接点；
+      // 若后端提供标准图片列表接口可在此映射。当前优先尝试通用接口。
+      final uri = Uri.parse('$baseUrl/manga/get_chapter').replace(queryParameters: {
+        'id': comicId,
+        'chapter_id': chapterId,
+        'line': line,
+      });
+      final res = await http.get(uri).timeout(_timeout);
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final data = (json['data'] ?? json) as Map;
+        final images = (data['images'] as List? ?? []).map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+        if (images.isNotEmpty) {
+          return ChapterContentResponse(
+            chapterId: chapterId,
+            chapterTitle: (data['chapterTitle'] ?? data['title'] ?? '').toString(),
+            images: images,
+          );
+        }
+      }
+      throw Exception('no images');
+    } catch (e) {
+      if (enableMockFallback) {
+        await Future.delayed(const Duration(milliseconds: 200));
+        final index = int.tryParse(chapterId.replaceAll(RegExp(r'[^0-9]'), '')) ?? 1;
+        return ChapterContentResponse(
+          chapterId: chapterId,
+          chapterTitle: '第0$index话',
+          images: [
+            'https://picsum.photos/seed/read_${chapterId}_1/800/1400',
+            'https://picsum.photos/seed/read_${chapterId}_2/800/1200',
+            'https://picsum.photos/seed/read_${chapterId}_3/800/1300',
+          ],
+        );
+      }
+      rethrow;
+    }
+  }
+
+  static ComicChaptersResponse _mockChapters(String comicId) {
+    final titles = [
+      '第1话', '第2话', '第3话', '第5话', '第6话', '第4话',
+      '第7话', '第8话', '第9话', '第10话', '第11话', '第12话',
+      '第13话', '第14话', '第15话', '第16话', '第17话'
+    ];
+    return ComicChaptersResponse(
+      comicId: comicId,
+      comicTitle: '不要骚扰上司',
+      lines: ['默认线路', '备用线路A', '备用线路B'],
+      chapters: List.generate(
+        titles.length,
+        (i) => ChapterItem(id: 'ch${i + 1}', title: titles[i]),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 3. 阅读器页面 (ReaderPage)
+// ============================================================================
+
+class ReaderPage extends StatefulWidget {
+  final String comicId;
+  final String? comicTitle;
+  const ReaderPage({super.key, this.comicId = 'c1', this.comicTitle});
+
+  @override
+  State<ReaderPage> createState() => _ReaderPageState();
+}
+
+class _ReaderPageState extends State<ReaderPage> {
+  // 漫画数据
+  ComicChaptersResponse? _chaptersData;
+  int _currentChapterIndex = 0;
+  String _currentLine = '默认线路';
+  List<String> _currentImages = [];
+  bool _loadingContent = true;
+
+  // 浮层显隐状态
+  bool _showControls = false;
+  bool _showSettingsSheet = false;
+  bool _showCatalogDrawer = false;
+
+  // 阅读设置项
+  // 0: 上下滚动, 1: 普通模式(右翻), 2: 日漫模式(左翻)
+  int _readMode = 0;
+  Color _bgColor = Colors.white;
+  bool _allowZoom = true;
+  bool _disableTapScroll = false;
+  bool _isAscending = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _initReader();
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  Future<void> _initReader() async {
+    final data = await ReaderApiService.fetchChapters(widget.comicId);
+    if (!mounted) return;
+    setState(() {
+      _chaptersData = data;
+      _currentLine = data.lines.first;
+    });
+    _loadChapter(0);
+  }
+
+  Future<void> _loadChapter(int index) async {
+    if (_chaptersData == null) return;
+    if (index < 0 || index >= _chaptersData!.chapters.length) return;
+    setState(() {
+      _currentChapterIndex = index;
+      _loadingContent = true;
+    });
+    final ch = _chaptersData!.chapters[index];
+    final content = await ReaderApiService.fetchChapterContent(
+      comicId: widget.comicId,
+      chapterId: ch.id,
+      line: _currentLine,
+    );
+    if (!mounted) return;
+    setState(() {
+      _currentImages = content.images;
+      _loadingContent = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusBarHeight = MediaQuery.of(context).padding.top;
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+
+    return Scaffold(
+      backgroundColor: _bgColor,
+      body: Stack(
+        children: [
+          // 1. 底层漫画阅读区
+          _buildReaderContent(),
+
+          // 2. 中间点击热区（控制显隐浮层）
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () {
+                if (_showSettingsSheet || _showCatalogDrawer) {
+                  setState(() {
+                    _showSettingsSheet = false;
+                    _showCatalogDrawer = false;
+                  });
+                } else {
+                  setState(() => _showControls = !_showControls);
+                }
+              },
+            ),
+          ),
+
+          // 3. 阅读控制栏浮层（图2）
+          if (_showControls && !_showSettingsSheet && !_showCatalogDrawer)
+            _buildControlsOverlay(statusBarHeight, bottomPadding),
+
+          // 4. 阅读设置底部弹窗遮罩与面板（图3）
+          if (_showSettingsSheet) _buildSettingsOverlay(bottomPadding),
+
+          // 5. 章节目录右侧抽屉（图4）
+          if (_showCatalogDrawer) _buildCatalogDrawer(statusBarHeight, bottomPadding),
+        ],
+      ),
+    );
+  }
+
+  // ---------------- 底层阅读内容 ----------------
+  Widget _buildReaderContent() {
+    if (_loadingContent) {
+      return Center(
+        child: CircularProgressIndicator(
+          color: const Color(0xFFF5C644),
+        ),
+      );
+    }
+
+    Widget scrollContent = ListView.builder(
+      physics: _disableTapScroll ? const NeverScrollableScrollPhysics() : const BouncingScrollPhysics(),
+      padding: EdgeInsets.zero,
+      itemCount: _currentImages.length,
+      itemBuilder: (context, index) {
+        return Image.network(
+          _currentImages[index],
+          width: double.infinity,
+          fit: BoxFit.fitWidth,
+          errorBuilder: (_, __, ___) => Container(
+            height: 500,
+            color: const Color(0xFFEEEEEE),
+            alignment: Alignment.center,
+            child: const Text('图片加载失败', style: TextStyle(color: Colors.grey)),
+          ),
+        );
+      },
+    );
+
+    if (_allowZoom) {
+      scrollContent = InteractiveViewer(
+        minScale: 1.0,
+        maxScale: 3.0,
+        child: scrollContent,
+      );
+    }
+
+    // 普通模式 / 日漫模式采用横向 PageView
+    if (_readMode != 0) {
+      final isRtl = _readMode == 2;
+      final pages = isRtl ? _currentImages.reversed.toList() : _currentImages;
+      return PageView.builder(
+        reverse: isRtl,
+        itemCount: pages.length,
+        itemBuilder: (context, index) {
+          final image = Center(
+            child: Image.network(
+              pages[index],
+              fit: BoxFit.contain,
+              width: double.infinity,
+            ),
+          );
+          if (!_allowZoom) return image;
+          return InteractiveViewer(
+            minScale: 1.0,
+            maxScale: 3.0,
+            child: image,
+          );
+        },
+      );
+    }
+
+    return scrollContent;
+  }
+
+  // ---------------- 控制栏浮层（图2） ----------------
+  Widget _buildControlsOverlay(double statusBarHeight, double bottomPadding) {
+    final chapterTitle = _chaptersData?.chapters[_currentChapterIndex].title ?? '第01话';
+    final total = _chaptersData?.chapters.length ?? 1;
+
+    return Stack(
+      children: [
+        // 半透明遮罩
+        Positioned.fill(
+          child: Container(color: Colors.black.withOpacity(0.18)),
+        ),
+        // 顶部返回栏
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: Container(
+            padding: EdgeInsets.only(top: statusBarHeight, left: 8, right: 16),
+            height: statusBarHeight + 52,
+            color: Colors.white,
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left, size: 28, color: Color(0xFF222222)),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  chapterTitle,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF222222),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        // 底部控制面板
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Container(
+            padding: EdgeInsets.fromLTRB(14, 16, 14, bottomPadding + 12),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 第一行：上一话 - 滑块 - 下一话
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: _currentChapterIndex > 0
+                          ? () => _loadChapter(_currentChapterIndex - 1)
+                          : null,
+                      child: Text(
+                        '上一话',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          color: _currentChapterIndex > 0
+                              ? const Color(0xFF222222)
+                              : const Color(0xFF999999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    // 自定义滑块条
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 12,
+                          activeTrackColor: const Color(0xFFF5C644),
+                          inactiveTrackColor: const Color(0xFFF2F2F2),
+                          thumbColor: Colors.white,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 13,
+                            elevation: 3,
+                          ),
+                          overlayShape: SliderComponentShape.noOverlay,
+                        ),
+                        child: Slider(
+                          value: _currentChapterIndex.toDouble(),
+                          min: 0,
+                          max: (total - 1).clamp(1, 999).toDouble(),
+                          onChanged: (val) {
+                            final idx = val.round();
+                            if (idx != _currentChapterIndex) _loadChapter(idx);
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: _currentChapterIndex < total - 1
+                          ? () => _loadChapter(_currentChapterIndex + 1)
+                          : null,
+                      child: Text(
+                        '下一话',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          color: _currentChapterIndex < total - 1
+                              ? const Color(0xFF222222)
+                              : const Color(0xFF999999),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                // 第二行：目录 / 换线路 / 设置
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _buildBottomBarButton(
+                      icon: Icons.format_list_bulleted,
+                      label: '目录',
+                      onTap: () {
+                        setState(() {
+                          _showControls = false;
+                          _showCatalogDrawer = true;
+                        });
+                      },
+                    ),
+                    _buildBottomBarButton(
+                      icon: Icons.sync_alt,
+                      label: '换线路',
+                      onTap: () => _showLinePicker(),
+                    ),
+                    _buildBottomBarButton(
+                      icon: Icons.settings_outlined,
+                      label: '设置',
+                      onTap: () {
+                        setState(() {
+                          _showControls = false;
+                          _showSettingsSheet = true;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBottomBarButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 24, color: const Color(0xFF222222)),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF222222)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 切换线路弹窗
+  void _showLinePicker() {
+    final lines = _chaptersData?.lines ?? [];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('选择线路', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              ...lines.map((line) => ListTile(
+                    title: Text(line),
+                    trailing: line == _currentLine
+                        ? const Icon(Icons.check, color: Color(0xFFF5C644))
+                        : null,
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() => _currentLine = line);
+                      _loadChapter(_currentChapterIndex);
+                    },
+                  )),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // ---------------- 阅读设置弹窗（图3） ----------------
+  Widget _buildSettingsOverlay(double bottomPadding) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => setState(() => _showSettingsSheet = false),
+            child: Container(color: Colors.black.withOpacity(0.45)),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Container(
+            padding: EdgeInsets.fromLTRB(18, 20, 18, bottomPadding + 24),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 1. 阅读模式
+                Row(
+                  children: [
+                    const Text(
+                      '阅读模式',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: Color(0xFF222222)),
+                    ),
+                    const Spacer(),
+                    _buildModeButton(0, '上下滚动', '↑↓'),
+                    const SizedBox(width: 8),
+                    _buildModeButton(1, '普通模式', '→'),
+                    const SizedBox(width: 8),
+                    _buildModeButton(2, '日漫模式', '←'),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                // 2. 背景颜色
+                Row(
+                  children: [
+                    const Text(
+                      '背景颜色',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: Color(0xFF222222)),
+                    ),
+                    const Spacer(),
+                    _buildColorSwatch(Colors.black),
+                    const SizedBox(width: 12),
+                    _buildColorSwatch(Colors.white),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                // 3. 允许缩放
+                Row(
+                  children: [
+                    const Text(
+                      '允许缩放',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: Color(0xFF222222)),
+                    ),
+                    const Spacer(),
+                    Switch(
+                      value: _allowZoom,
+                      activeThumbColor: Colors.white,
+                      activeTrackColor: const Color(0xFFF5C644),
+                      inactiveThumbColor: Colors.white,
+                      inactiveTrackColor: const Color(0xFFF2F2F2),
+                      onChanged: (v) => setState(() => _allowZoom = v),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // 4. 禁用点击滚动
+                Row(
+                  children: [
+                    const Text(
+                      '禁用点击滚动',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: Color(0xFF222222)),
+                    ),
+                    const Spacer(),
+                    Switch(
+                      value: _disableTapScroll,
+                      activeThumbColor: Colors.white,
+                      activeTrackColor: const Color(0xFFF5C644),
+                      inactiveThumbColor: Colors.white,
+                      inactiveTrackColor: const Color(0xFFF2F2F2),
+                      onChanged: (v) => setState(() => _disableTapScroll = v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModeButton(int modeIndex, String label, String symbol) {
+    final isSelected = _readMode == modeIndex;
+    final activeColor = const Color(0xFFF5C644);
+    final inactiveColor = const Color(0xFF777777);
+
+    return GestureDetector(
+      onTap: () => setState(() => _readMode = modeIndex),
+      child: Container(
+        width: 66,
+        height: 56,
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFFFFF8E1) : const Color(0xFFF7F7F7),
+          borderRadius: BorderRadius.circular(8),
+          border: isSelected ? Border.all(color: activeColor, width: 1.2) : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              symbol,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: isSelected ? activeColor : inactiveColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isSelected ? activeColor : inactiveColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildColorSwatch(Color color) {
+    final isWhite = color == Colors.white;
+    final isSelected = _bgColor == color;
+
+    return GestureDetector(
+      onTap: () => setState(() => _bgColor = color),
+      child: Container(
+        width: 42,
+        height: 36,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(8),
+          border: isWhite ? Border.all(color: const Color(0xFFE5E5E5), width: 1) : null,
+        ),
+        child: isSelected
+            ? Align(
+                alignment: Alignment.bottomRight,
+                child: Container(
+                  width: 15,
+                  height: 15,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFF5C644),
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(6),
+                      bottomRight: Radius.circular(7),
+                    ),
+                  ),
+                  child: const Icon(Icons.check, size: 11, color: Colors.white),
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
+  // ---------------- 章节抽屉（图4） ----------------
+  Widget _buildCatalogDrawer(double statusBarHeight, double bottomPadding) {
+    final comicTitle = _chaptersData?.comicTitle ?? widget.comicTitle ?? '漫画';
+    final chapters = List<ChapterItem>.from(_chaptersData?.chapters ?? []);
+
+    return Stack(
+      children: [
+        // 左侧黑色半透明遮罩
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => setState(() => _showCatalogDrawer = false),
+            child: Container(color: Colors.black.withOpacity(0.55)),
+          ),
+        ),
+        // 右侧白色抽屉
+        Positioned(
+          top: 0,
+          bottom: 0,
+          right: 0,
+          width: MediaQuery.of(context).size.width * 0.76,
+          child: Container(
+            color: Colors.white,
+            padding: EdgeInsets.only(top: statusBarHeight + 18, bottom: bottomPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 漫画标题
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Text(
+                    comicTitle,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF222222),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Divider(height: 1, color: Color(0xFFF2F2F2)),
+                const SizedBox(height: 14),
+                // 共 X 章 + 正序
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '共 ${chapters.length} 章',
+                        style: const TextStyle(fontSize: 13.5, color: Color(0xFF888888)),
+                      ),
+                      GestureDetector(
+                        onTap: () => setState(() => _isAscending = !_isAscending),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _isAscending ? Icons.arrow_downward : Icons.arrow_upward,
+                              size: 14,
+                              color: const Color(0xFFE5B832),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              _isAscending ? '正序' : '倒序',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFE5B832),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // 章节列表
+                Expanded(
+                  child: ListView.builder(
+                    padding: EdgeInsets.zero,
+                    itemCount: chapters.length,
+                    itemBuilder: (context, index) {
+                      final item = chapters[index];
+                      final isCurrent = index == _currentChapterIndex;
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          setState(() => _showCatalogDrawer = false);
+                          _loadChapter(index);
+                        },
+                        child: Container(
+                          height: 50,
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            children: [
+                              if (isCurrent) ...[
+                                const Icon(
+                                  Icons.location_on,
+                                  size: 17,
+                                  color: Color(0xFFF5C644),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Text(
+                                item.title,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                                  color: isCurrent ? const Color(0xFFF5C644) : const Color(0xFF222222),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

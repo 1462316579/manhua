@@ -8,6 +8,7 @@ import 'community_page.dart';
 import 'bookshelf_page.dart';
 import 'mine_page.dart';
 import 'splash_page.dart';
+import 'reader_page.dart';
 
 void main() {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -768,37 +769,46 @@ class _HomePageState extends State<HomePage> {
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.network(item.cover, fit: BoxFit.cover),
-                    if (item.rank != null && item.rank!.isNotEmpty)
-                      Positioned(
-                        left: 6,
-                        top: 4,
-                        child: Text(
-                          item.rank!,
-                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFFD6456B)),
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+            );
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(item.cover, fit: BoxFit.cover),
+                      if (item.rank != null && item.rank!.isNotEmpty)
+                        Positioned(
+                          left: 6,
+                          top: 4,
+                          child: Text(
+                            item.rank!,
+                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFFD6456B)),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -818,30 +828,39 @@ class _HomePageState extends State<HomePage> {
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(item.cover, fit: BoxFit.cover, width: double.infinity),
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+            );
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(item.cover, fit: BoxFit.cover, width: double.infinity),
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              item.episode ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.episode ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -1048,35 +1067,44 @@ class _CategoryPageState extends State<CategoryPage> {
             return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFF5C644)));
           }
           final item = _comics[index];
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    item.cover,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    errorBuilder: (_, __, ___) => Container(color: const Color(0xFFF0F0F0)),
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+              );
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      item.cover,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      errorBuilder: (_, __, ___) => Container(color: const Color(0xFFF0F0F0)),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                item.episode ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
-              ),
-            ],
+                const SizedBox(height: 6),
+                Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.episode ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
+                ),
+              ],
+            ),
           );
         },
       ),
