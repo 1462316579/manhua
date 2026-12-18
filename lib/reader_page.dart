@@ -229,17 +229,81 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _disableTapScroll = false;
   bool _isAscending = true;
 
+  final ScrollController _scrollController = ScrollController();
+  final Set<String> _precachedUrls = {};
+  ChapterContentResponse? _nextChapterCache;
+  bool _preloadingNextChapter = false;
+
   @override
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _scrollController.addListener(_onScroll);
     _initReader();
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent <= 0) return;
+    final progress = pos.pixels / pos.maxScrollExtent;
+    // 接近底部时预加载下一话
+    if (progress > 0.75) {
+      _preloadNextChapter();
+    }
+  }
+
+  void _precacheImage(String url) {
+    if (!mounted || url.isEmpty || _precachedUrls.contains(url)) return;
+    _precachedUrls.add(url);
+    // ignore: discarded_futures
+    precacheImage(NetworkImage(url), context).catchError((_) {
+      _precachedUrls.remove(url);
+    });
+  }
+
+  void _preloadImagesAround(int index, {int ahead = 3}) {
+    if (_currentImages.isEmpty) return;
+    final start = index;
+    final end = (index + ahead).clamp(0, _currentImages.length - 1);
+    for (var i = start; i <= end; i++) {
+      _precacheImage(_currentImages[i]);
+    }
+  }
+
+  Future<void> _preloadNextChapter() async {
+    if (_preloadingNextChapter || _chaptersData == null) return;
+    final nextIndex = _currentChapterIndex + 1;
+    if (nextIndex < 0 || nextIndex >= _chaptersData!.chapters.length) return;
+    final nextChapter = _chaptersData!.chapters[nextIndex];
+    // 已缓存
+    if (_nextChapterCache != null && _nextChapterCache!.chapterId == nextChapter.id) return;
+
+    _preloadingNextChapter = true;
+    try {
+      final content = await ReaderApiService.fetchChapterContent(
+        comicId: widget.comicId,
+        chapterId: nextChapter.id,
+        line: _currentLine,
+      );
+      _nextChapterCache = content;
+      // 预加载下一话前几张图
+      for (final url in content.images.take(2)) {
+        _precacheImage(url);
+      }
+    } catch (_) {
+      // 预加载失败忽略
+    } finally {
+      _preloadingNextChapter = false;
+    }
   }
 
   Future<void> _initReader() async {
@@ -255,21 +319,43 @@ class _ReaderPageState extends State<ReaderPage> {
   Future<void> _loadChapter(int index) async {
     if (_chaptersData == null) return;
     if (index < 0 || index >= _chaptersData!.chapters.length) return;
+    final ch = _chaptersData!.chapters[index];
+
+    // 优先使用预加载缓存
+    ChapterContentResponse? content;
+    if (_nextChapterCache != null && _nextChapterCache!.chapterId == ch.id) {
+      content = _nextChapterCache;
+      _nextChapterCache = null;
+    }
+
     setState(() {
       _currentChapterIndex = index;
-      _loadingContent = true;
+      _loadingContent = content == null;
     });
-    final ch = _chaptersData!.chapters[index];
-    final content = await ReaderApiService.fetchChapterContent(
+
+    content ??= await ReaderApiService.fetchChapterContent(
       comicId: widget.comicId,
       chapterId: ch.id,
       line: _currentLine,
     );
+
     if (!mounted) return;
     setState(() {
-      _currentImages = content.images;
+      _currentImages = content!.images;
       _loadingContent = false;
     });
+
+    // 预加载当前章节前几张 + 下一章
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _preloadImagesAround(0, ahead: 4);
+      _preloadNextChapter();
+    });
+
+    // 切章后回到顶部
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
   }
 
   @override
@@ -326,16 +412,35 @@ class _ReaderPageState extends State<ReaderPage> {
     }
 
     Widget scrollContent = ListView.builder(
+      controller: _scrollController,
       physics: _disableTapScroll ? const NeverScrollableScrollPhysics() : const BouncingScrollPhysics(),
       padding: EdgeInsets.zero,
       itemCount: _currentImages.length,
+      // 懒加载：builder 仅构建可视区域附近的图片
       itemBuilder: (context, index) {
+        // 预加载后面几张
+        _preloadImagesAround(index + 1, ahead: 2);
         return Image.network(
           _currentImages[index],
           width: double.infinity,
           fit: BoxFit.fitWidth,
+          loadingBuilder: (context, child, loadingProgress) {
+            if (loadingProgress == null) return child;
+            return Container(
+              height: 420,
+              color: _bgColor,
+              alignment: Alignment.center,
+              child: CircularProgressIndicator(
+                value: loadingProgress.expectedTotalBytes != null
+                    ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                    : null,
+                color: const Color(0xFFF5C644),
+                strokeWidth: 2.5,
+              ),
+            );
+          },
           errorBuilder: (_, __, ___) => Container(
-            height: 500,
+            height: 360,
             color: const Color(0xFFEEEEEE),
             alignment: Alignment.center,
             child: const Text('图片加载失败', style: TextStyle(color: Colors.grey)),
@@ -352,19 +457,44 @@ class _ReaderPageState extends State<ReaderPage> {
       );
     }
 
-    // 普通模式 / 日漫模式采用横向 PageView
+    // 普通模式 / 日漫模式采用横向 PageView（懒加载 + 预加载）
     if (_readMode != 0) {
       final isRtl = _readMode == 2;
       final pages = isRtl ? _currentImages.reversed.toList() : _currentImages;
       return PageView.builder(
         reverse: isRtl,
         itemCount: pages.length,
+        onPageChanged: (index) {
+          // 预加载后续页面
+          for (var i = index + 1; i <= index + 2 && i < pages.length; i++) {
+            _precacheImage(pages[i]);
+          }
+          // 翻到末尾附近时预加载下一话
+          if (index >= pages.length - 2) {
+            _preloadNextChapter();
+          }
+        },
         itemBuilder: (context, index) {
+          // 构建时也触发预加载
+          for (var i = index + 1; i <= index + 2 && i < pages.length; i++) {
+            _precacheImage(pages[i]);
+          }
           final image = Center(
             child: Image.network(
               pages[index],
               fit: BoxFit.contain,
               width: double.infinity,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return Center(
+                  child: CircularProgressIndicator(
+                    value: loadingProgress.expectedTotalBytes != null
+                        ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                        : null,
+                    color: const Color(0xFFF5C644),
+                  ),
+                );
+              },
             ),
           );
           if (!_allowZoom) return image;
@@ -583,7 +713,11 @@ class _ReaderPageState extends State<ReaderPage> {
                         : null,
                     onTap: () {
                       Navigator.pop(context);
-                      setState(() => _currentLine = line);
+                      setState(() {
+                        _currentLine = line;
+                        _nextChapterCache = null;
+                        _precachedUrls.clear();
+                      });
                       _loadChapter(_currentChapterIndex);
                     },
                   )),
