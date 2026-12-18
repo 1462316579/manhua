@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'api_config.dart';
+
 // ============================================================================
 // 1. 社区数据模型
 // ============================================================================
@@ -95,8 +97,9 @@ class CommunityPostResponse {
 // ============================================================================
 
 class CommunityApiService {
-  static const String baseUrl = 'https://your-backend-domain.com';
-  static const bool enableMockFallback = true;
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const bool enableMockFallback = ApiConfig.enableMockFallback;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
 
   static Future<CommunityPostResponse> fetchPosts({
     required String channel,
@@ -105,15 +108,34 @@ class CommunityApiService {
     int pageSize = 10,
   }) async {
     try {
-      final uri = Uri.parse('$baseUrl/api/community/posts').replace(queryParameters: {
-        'channel': channel,
-        'sort': sort,
+      // 对接 maccms-go 留言/社区接口：gbook/get_list
+      final uri = Uri.parse('$baseUrl/gbook/get_list').replace(queryParameters: {
         'page': page.toString(),
-        'pageSize': pageSize.toString(),
+        'limit': pageSize.toString(),
       });
-      final res = await http.get(uri).timeout(const Duration(seconds: 5));
+      final res = await http.get(uri).timeout(_timeout);
       if (res.statusCode == 200) {
-        return CommunityPostResponse.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final list = (json['list'] as List? ?? []).whereType<Map>().map((e) {
+          final m = Map<String, dynamic>.from(e);
+          // gbook 字段映射到社区帖子模型
+          return CommunityPost(
+            id: (m['gbook_id'] ?? m['id'] ?? '').toString(),
+            userName: (m['user_name'] ?? (m['user_id'] != null ? '用户${m['user_id']}' : '匿名用户')).toString(),
+            avatar: (m['avatar'] ?? m['user_portrait'] ?? '').toString(),
+            isVip: false,
+            timeAgo: (m['gbook_time'] ?? m['timeAgo'] ?? '').toString(),
+            content: (m['gbook_content'] ?? m['content'] ?? '').toString(),
+            views: int.tryParse('${m['views'] ?? 0}') ?? 0,
+            comments: (m['gbook_reply'] != null && m['gbook_reply'].toString().isNotEmpty) ? 1 : 0,
+            likes: int.tryParse('${m['likes'] ?? 0}') ?? 0,
+            attachmentType: 'none',
+          );
+        }).toList();
+        final pageCount = int.tryParse('${json['pagecount'] ?? 0}') ?? 0;
+        final curPage = int.tryParse('${json['page'] ?? page}') ?? page;
+        final hasMore = pageCount > 0 ? curPage < pageCount : list.length >= pageSize;
+        return CommunityPostResponse(list: list, hasMore: hasMore);
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -123,145 +145,6 @@ class CommunityApiService {
       }
       rethrow;
     }
-  }
-
-  static CommunityPostResponse _mockPosts(String channel, String sort, int page) {
-    final all = <CommunityPost>[
-      CommunityPost(
-        id: '1',
-        userName: 'ffututur',
-        avatar: '',
-        isVip: false,
-        timeAgo: '47分钟前',
-        content: '喵的，好想谈恋爱啊',
-        views: 1,
-        comments: 0,
-        likes: 1,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '2',
-        userName: '落后雨',
-        avatar: '',
-        isVip: false,
-        timeAgo: '54分钟前',
-        content: '怎么老是看不了视频得免费时长',
-        views: 0,
-        comments: 0,
-        likes: 0,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '3',
-        userName: '落花雾',
-        avatar: 'https://picsum.photos/seed/avatar3/100/100',
-        isVip: false,
-        timeAgo: '56分钟前',
-        content: '真男人都选天花',
-        views: 3,
-        comments: 0,
-        likes: 1,
-        attachmentType: 'comic',
-        comic: ComicAttachment(
-          title: '魔都精兵的奴隶',
-          cover: 'https://picsum.photos/seed/slave/200/280',
-          author: '竹村洋平,タカヒロ',
-          tags: ['冒险', '魔幻'],
-        ),
-      ),
-      CommunityPost(
-        id: '4',
-        userName: '东南西北......',
-        avatar: '',
-        isVip: true,
-        timeAgo: '1小时前',
-        content: '翻译点旧的韩漫',
-        views: 7,
-        comments: 0,
-        likes: 0,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '5',
-        userName: 'ZJ1425',
-        avatar: '',
-        isVip: false,
-        timeAgo: '1小时前',
-        content: '有没有看过这部漫画的大佬们有女主吗？能说一下吗，谢谢',
-        views: 54,
-        comments: 2,
-        likes: 0,
-        attachmentType: 'comic',
-        comic: ComicAttachment(
-          title: '笑脸-AI翻译',
-          cover: 'https://picsum.photos/seed/smile/200/280',
-          author: '이저넥',
-          tags: ['动作', '奇幻', '热血'],
-        ),
-      ),
-      CommunityPost(
-        id: '6',
-        userName: '读者354791',
-        avatar: '',
-        isVip: false,
-        timeAgo: '1小时前',
-        content: '求画风好的漫画 最好是纯爱 或者大女主😋😋',
-        views: 48,
-        comments: 2,
-        likes: 1,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '7',
-        userName: '就地试试',
-        avatar: '',
-        isVip: false,
-        timeAgo: '2小时前',
-        content: '求黑暗文',
-        views: 3,
-        comments: 0,
-        likes: 0,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '8',
-        userName: 'chen111',
-        avatar: '',
-        isVip: true,
-        timeAgo: '2小时前',
-        content: '有没有像魔皇大管家、大王饶命、全职法师这几种类型的漫画看啊😭',
-        views: 4,
-        comments: 0,
-        likes: 0,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '9',
-        userName: 'lili233',
-        avatar: 'https://picsum.photos/seed/avatar9/100/100',
-        isVip: false,
-        timeAgo: '10小时前',
-        content: '我怎么看不了广告了怎么回事😭求帮助',
-        views: 79,
-        comments: 4,
-        likes: 0,
-        attachmentType: 'none',
-      ),
-      CommunityPost(
-        id: '10',
-        userName: 'dandiliya',
-        avatar: '',
-        isVip: false,
-        timeAgo: '12小时前',
-        content: '带漫单的帖子',
-        views: 131,
-        comments: 1,
-        likes: 1,
-        attachmentType: 'list',
-        bookListTitle: 'P2测试漫单',
-      ),
-    ];
-    return CommunityPostResponse(list: all, hasMore: page < 3);
   }
 }
 

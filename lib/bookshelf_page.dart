@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'api_config.dart';
+
 // ============================================================================
 // 1. 数据模型
 // ============================================================================
@@ -52,16 +54,47 @@ class BookshelfListResponse {
 // ============================================================================
 
 class BookshelfApiService {
-  static const String baseUrl = 'https://your-backend-domain.com';
-  static const bool enableMockFallback = true;
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const bool enableMockFallback = ApiConfig.enableMockFallback;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
 
-  // 获取收藏列表（支持排序：recent_update / latest_collect / earliest_collect）
+  static Map<String, String> _authHeaders() {
+    final token = ApiConfig.authToken;
+    if (token.isEmpty) return {};
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  static List<BookshelfComic> _mapList(dynamic raw) {
+    return (raw as List? ?? []).whereType<Map>().map((e) {
+      final m = Map<String, dynamic>.from(e);
+      return BookshelfComic(
+        id: (m['id'] ?? m['vod_id'] ?? m['manga_id'] ?? m['ulog_rid'] ?? '').toString(),
+        title: (m['title'] ?? m['vod_name'] ?? m['manga_name'] ?? m['name'] ?? '').toString(),
+        cover: (m['cover'] ?? m['vod_pic'] ?? m['manga_pic'] ?? m['pic'] ?? '').toString(),
+        latestEpisode: (m['latestEpisode'] ?? m['vod_remarks'] ?? m['manga_remarks'] ?? m['remarks'] ?? '').toString(),
+        dateText: (m['dateText'] ?? m['updateDate'] ?? m['ulog_time'] ?? m['add_time'] ?? '').toString(),
+        collectTime: int.tryParse('${m['collectTime'] ?? m['ulog_time_ts'] ?? 0}') ?? 0,
+      );
+    }).toList();
+  }
+
+  // 获取收藏列表（对接 maccms-go：v1/user/favorites）
   static Future<BookshelfListResponse> fetchFavorites({required String sort}) async {
     try {
-      final uri = Uri.parse('$baseUrl/api/bookshelf/favorites').replace(queryParameters: {'sort': sort});
-      final res = await http.get(uri).timeout(const Duration(seconds: 5));
+      final uri = Uri.parse('$baseUrl/v1/user/favorites').replace(queryParameters: {
+        'page': '1',
+        'limit': '50',
+        'mid': '12', // 漫画
+        'sort': sort,
+      });
+      final res = await http.get(uri, headers: _authHeaders()).timeout(_timeout);
       if (res.statusCode == 200) {
-        return BookshelfListResponse.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        // 未登录/失败时回退
+        if ((json['code'] ?? 0) != 1) {
+          throw Exception(json['msg'] ?? 'not ok');
+        }
+        return BookshelfListResponse(list: _mapList(json['list']));
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -73,12 +106,21 @@ class BookshelfApiService {
     }
   }
 
-  // 获取历史记录
+  // 获取历史记录（对接 maccms-go：v1/user/history）
   static Future<BookshelfListResponse> fetchHistory() async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/bookshelf/history')).timeout(const Duration(seconds: 5));
+      final uri = Uri.parse('$baseUrl/v1/user/history').replace(queryParameters: {
+        'page': '1',
+        'limit': '50',
+        'mid': '12',
+      });
+      final res = await http.get(uri, headers: _authHeaders()).timeout(_timeout);
       if (res.statusCode == 200) {
-        return BookshelfListResponse.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if ((json['code'] ?? 0) != 1) {
+          throw Exception(json['msg'] ?? 'not ok');
+        }
+        return BookshelfListResponse(list: _mapList(json['list']));
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -88,38 +130,6 @@ class BookshelfApiService {
       }
       rethrow;
     }
-  }
-
-  static BookshelfListResponse _mockFavorites(String sort) {
-    final windBreaker = BookshelfComic(
-      id: '101',
-      title: 'WIND BREAKER',
-      cover: 'https://picsum.photos/seed/windbreaker/300/400',
-      latestEpisode: '更新至第240话',
-      dateText: '2026-12-15',
-      collectTime: 100,
-    );
-    final gangho = BookshelfComic(
-      id: '102',
-      title: '最强传说姜海孝',
-      cover: 'https://picsum.photos/seed/gangho/300/400',
-      latestEpisode: '更新至第300话',
-      dateText: '2026-02-27',
-      collectTime: 200,
-    );
-
-    List<BookshelfComic> sorted;
-    if (sort == 'latest_collect') {
-      // 最新收藏：姜海孝在前
-      sorted = [gangho, windBreaker];
-    } else if (sort == 'earliest_collect') {
-      // 最早收藏：WIND BREAKER 在前
-      sorted = [windBreaker, gangho];
-    } else {
-      // 最近更新：WIND BREAKER 在前
-      sorted = [windBreaker, gangho];
-    }
-    return BookshelfListResponse(list: sorted);
   }
 }
 

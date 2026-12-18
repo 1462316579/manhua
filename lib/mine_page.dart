@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'api_config.dart';
+
 // ============================================================================
 // 1. 数据模型
 // ============================================================================
@@ -86,14 +88,37 @@ class TaskCenterData {
 // ============================================================================
 
 class UserApiService {
-  static const String baseUrl = 'https://your-backend-domain.com';
-  static const bool enableMockFallback = true;
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const bool enableMockFallback = ApiConfig.enableMockFallback;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
+
+  static Map<String, String> _authHeaders() {
+    final token = ApiConfig.authToken;
+    if (token.isEmpty) return {};
+    return {'Authorization': 'Bearer $token'};
+  }
 
   static Future<UserProfile> fetchProfile() async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/user/profile')).timeout(const Duration(seconds: 5));
+      // 对接 maccms-go：v1/user/info
+      final res = await http
+          .get(Uri.parse('$baseUrl/v1/user/info'), headers: _authHeaders())
+          .timeout(_timeout);
       if (res.statusCode == 200) {
-        return UserProfile.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if ((json['code'] ?? 0) != 1) {
+          throw Exception(json['msg'] ?? 'not logged in');
+        }
+        final data = (json['data'] ?? json['info'] ?? json) as Map;
+        final m = Map<String, dynamic>.from(data);
+        return UserProfile(
+          userId: (m['user_id'] ?? m['userId'] ?? '').toString(),
+          nickname: (m['user_nick_name'] ?? m['nickname'] ?? m['user_name'] ?? '用户').toString(),
+          roleText: (m['group_name'] ?? m['roleText'] ?? '普通用户').toString(),
+          avatar: (m['user_portrait'] ?? m['avatar'] ?? '').toString(),
+          cacheSize: (m['cacheSize'] ?? '0 MB').toString(),
+          version: (m['version'] ?? 'v1.1.7').toString(),
+        );
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -114,9 +139,49 @@ class UserApiService {
 
   static Future<TaskCenterData> fetchTaskCenter() async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/api/task/center')).timeout(const Duration(seconds: 5));
+      // 对接 maccms-go：v1/task/list
+      final res = await http
+          .get(Uri.parse('$baseUrl/v1/task/list'), headers: _authHeaders())
+          .timeout(_timeout);
       if (res.statusCode == 200) {
-        return TaskCenterData.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if ((json['code'] ?? 0) != 1) {
+          throw Exception(json['msg'] ?? 'not ok');
+        }
+        final data = (json['data'] ?? json) as Map;
+        final m = Map<String, dynamic>.from(data);
+        final tasksRaw = (m['tasks'] ?? m['list'] ?? []) as List;
+        final tasks = tasksRaw.whereType<Map>().map((e) {
+          final t = Map<String, dynamic>.from(e);
+          final statusNum = t['status'];
+          String status = (t['status'] ?? 'locked').toString();
+          // maccms-go 任务状态可能是数字：0未完成/1可领取/2已完成 等，做兼容映射
+          if (statusNum is num) {
+            if (statusNum >= 2) status = 'completed';
+            else if (statusNum == 1) status = 'in_progress';
+            else status = 'locked';
+          }
+          return AdTaskItem(
+            index: int.tryParse('${t['index'] ?? t['task_id'] ?? 0}') ?? 0,
+            title: (t['title'] ?? t['task_name'] ?? '任务').toString(),
+            rewardDesc: (t['rewardDesc'] ?? t['task_desc'] ?? t['desc'] ?? '').toString(),
+            status: status,
+          );
+        }).toList();
+
+        final completedCount = m['completedCount'] ?? m['completed_count'] ?? tasks.where((t) => t.status == 'completed').length;
+        final targetCount = m['targetCount'] ?? m['target_count'] ?? (tasks.isEmpty ? 3 : tasks.length);
+
+        return TaskCenterData(
+          targetCount: int.tryParse('$targetCount') ?? tasks.length,
+          completedCount: int.tryParse('$completedCount') ?? 0,
+          todayUnlimited: m['todayUnlimited'] == true || m['today_unlimited'] == 1,
+          tasks: tasks.isNotEmpty ? tasks : [
+            AdTaskItem(index: 1, title: '观看第 1 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'locked'),
+            AdTaskItem(index: 2, title: '观看第 2 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'locked'),
+            AdTaskItem(index: 3, title: '观看第 3 个广告', rewardDesc: '完成后可阅读至当天结束', status: 'locked'),
+          ],
+        );
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'api_config.dart';
 import 'community_page.dart';
 import 'bookshelf_page.dart';
 import 'mine_page.dart';
@@ -52,12 +53,17 @@ class ComicItem {
   });
 
   factory ComicItem.fromJson(Map<String, dynamic> json) {
+    final id = (json['id'] ?? json['manga_id'] ?? json['vod_id'] ?? '').toString();
+    final title = (json['title'] ?? json['manga_name'] ?? json['vod_name'] ?? '').toString();
+    final cover = (json['cover'] ?? json['manga_pic'] ?? json['vod_pic'] ?? json['image_url'] ?? '').toString();
+    final episode = (json['episode'] ?? json['manga_remarks'] ?? json['vod_remarks'])?.toString();
+    final rank = json['rank']?.toString();
     return ComicItem(
-      id: json['id']?.toString() ?? '',
-      title: json['title'] ?? '',
-      cover: json['cover'] ?? '',
-      episode: json['episode'],
-      rank: json['rank']?.toString(),
+      id: id,
+      title: title,
+      cover: cover,
+      episode: (episode != null && episode.isNotEmpty) ? episode : null,
+      rank: (rank != null && rank.isNotEmpty) ? rank : null,
     );
   }
 }
@@ -139,36 +145,126 @@ class ComicListResponse {
 // ============================================================================
 
 class ApiService {
-  // 替换为你的真实后端地址
-  static const String baseUrl = 'https://your-backend-domain.com';
-  
-  // 是否启用本地Mock降级（当后端未启动或请求失败时自动使用Mock数据保证UI可看）
-  static const bool enableMockFallback = true;
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const bool enableMockFallback = ApiConfig.enableMockFallback;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
 
-  // 获取首页数据
+  static Uri _uri(String path, [Map<String, String>? query]) {
+    final uri = Uri.parse('$baseUrl$path');
+    if (query == null || query.isEmpty) return uri;
+    return uri.replace(queryParameters: query);
+  }
+
+  static List<ComicItem> _mapComicList(dynamic raw) {
+    final list = (raw as List? ?? []);
+    return list
+        .whereType<Map>()
+        .map((e) => ComicItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  // 获取首页数据（对接 maccms-go：manga/get_hot + manga/get_latest + v1/types）
   static Future<HomeData> fetchHomeData() async {
     try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/api/home'))
-          .timeout(const Duration(seconds: 5));
-      if (res.statusCode == 200) {
-        return HomeData.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+      final results = await Future.wait([
+        http.get(_uri('/manga/get_hot')).timeout(_timeout),
+        http.get(_uri('/manga/get_latest')).timeout(_timeout),
+        http.get(_uri('/v1/types', {'type_mid': '12'})).timeout(_timeout),
+      ]);
+
+      final hotRes = results[0];
+      final latestRes = results[1];
+      final typesRes = results[2];
+
+      if (hotRes.statusCode != 200 || latestRes.statusCode != 200) {
+        throw Exception('HTTP ${hotRes.statusCode}/${latestRes.statusCode}');
       }
-      throw Exception('HTTP ${res.statusCode}');
+
+      final hotJson = jsonDecode(utf8.decode(hotRes.bodyBytes)) as Map<String, dynamic>;
+      final latestJson = jsonDecode(utf8.decode(latestRes.bodyBytes)) as Map<String, dynamic>;
+
+      final hotList = _mapComicList(hotJson['list']);
+      final latestList = _mapComicList(latestJson['list']);
+
+      // tabs 来自漫画分类（type_mid=12）
+      List<String> tabs = ['推荐', '冒险', '恋爱', '玄幻', '修真', '搞笑', '科幻'];
+      if (typesRes.statusCode == 200) {
+        final typesJson = jsonDecode(utf8.decode(typesRes.bodyBytes)) as Map<String, dynamic>;
+        final typeList = (typesJson['list'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => (e['type_name'] ?? '').toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        if (typeList.isNotEmpty) {
+          tabs = ['推荐', ...typeList.take(10)];
+        }
+      }
+
+      final bannerSource = hotList.isNotEmpty ? hotList.first : (latestList.isNotEmpty ? latestList.first : null);
+      final banner = BannerData(
+        title: bannerSource?.episode ?? '热门漫画推荐',
+        subTitle: bannerSource?.title ?? '精彩不断',
+        imageUrl: bannerSource?.cover ?? 'https://picsum.photos/seed/banner/800/400',
+      );
+
+      // 将真实数据分组填充到首页各区块（不足时复用）
+      List<ComicItem> pick(List<ComicItem> src, int start, int count) {
+        if (src.isEmpty) return [];
+        final out = <ComicItem>[];
+        for (var i = 0; i < count; i++) {
+          out.add(src[(start + i) % src.length]);
+        }
+        return out;
+      }
+
+      final hotJapanese = hotList.isNotEmpty ? pick(hotList, 0, 4) : _mockHomeData().hotJapanese;
+      final selectedChinese = latestList.isNotEmpty ? pick(latestList, 0, 4) : _mockHomeData().selectedChinese;
+      final selectedKorean = (latestList.length > 4 ? latestList.sublist(4) : latestList).isNotEmpty
+          ? pick(latestList.length > 4 ? latestList.sublist(4) : latestList, 0, 3)
+          : _mockHomeData().selectedKorean;
+
+      // 给热播区第一项补 rank
+      if (hotJapanese.isNotEmpty) {
+        hotJapanese[0] = ComicItem(
+          id: hotJapanese[0].id,
+          title: hotJapanese[0].title,
+          cover: hotJapanese[0].cover,
+          episode: hotJapanese[0].episode,
+          rank: '1',
+        );
+      }
+
+      return HomeData(
+        tabs: tabs,
+        banner: banner,
+        hotJapanese: hotJapanese,
+        selectedChinese: selectedChinese,
+        selectedKorean: selectedKorean,
+      );
     } catch (e) {
       if (enableMockFallback) return _mockHomeData();
       rethrow;
     }
   }
 
-  // 获取分类筛选标签
+  // 获取分类筛选标签（对接 maccms-go：v1/types?type_mid=12）
   static Future<CategoryMeta> fetchCategoryMeta() async {
     try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/api/category/meta'))
-          .timeout(const Duration(seconds: 5));
+      final res = await http.get(_uri('/v1/types', {'type_mid': '12'})).timeout(_timeout);
       if (res.statusCode == 200) {
-        return CategoryMeta.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final typeList = (json['list'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => (e['type_name'] ?? '').toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        final genres = <String>['全部', ...typeList];
+        // maccms 漫画模型没有与 UI 完全一致的地区/状态元数据，保留常用筛选项
+        return CategoryMeta(
+          genres: genres.isNotEmpty ? genres : _mockCategoryMeta().genres,
+          regions: const ['全部', '国漫', '日漫', '韩漫', '美漫'],
+          statuses: const ['全部', '连载', '完结'],
+        );
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -177,7 +273,7 @@ class ApiService {
     }
   }
 
-  // 获取分类漫画列表
+  // 获取分类漫画列表（对接 maccms-go：manga/get_list）
   static Future<ComicListResponse> fetchCategoryComics({
     required String genre,
     required String region,
@@ -186,16 +282,47 @@ class ApiService {
     int pageSize = 12,
   }) async {
     try {
-      final uri = Uri.parse('$baseUrl/api/comics').replace(queryParameters: {
-        'genre': genre,
-        'region': region,
-        'status': status,
+      // genre 映射为 type_id（通过名称匹配类型列表）
+      String typeId = '';
+      if (genre != '全部') {
+        try {
+          final typesRes = await http.get(_uri('/v1/types', {'type_mid': '12'})).timeout(_timeout);
+          if (typesRes.statusCode == 200) {
+            final typesJson = jsonDecode(utf8.decode(typesRes.bodyBytes)) as Map<String, dynamic>;
+            for (final t in (typesJson['list'] as List? ?? [])) {
+              if (t is Map && (t['type_name'] ?? '').toString() == genre) {
+                typeId = (t['type_id'] ?? '').toString();
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      final query = <String, String>{
         'page': page.toString(),
-        'pageSize': pageSize.toString(),
-      });
-      final res = await http.get(uri).timeout(const Duration(seconds: 5));
+        'limit': pageSize.toString(),
+      };
+      if (typeId.isNotEmpty) query['type'] = typeId;
+      // region/status 暂无直接字段映射，作为关键词兜底（可按后端实际字段调整）
+      if (region != '全部') query['wd'] = region;
+      if (status != '全部' && !query.containsKey('wd')) query['wd'] = status;
+
+      final res = await http.get(_uri('/manga/get_list', query)).timeout(_timeout);
       if (res.statusCode == 200) {
-        return ComicListResponse.fromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if ((json['code'] ?? 0) == 0 && json['msg'] != null && (json['list'] == null)) {
+          throw Exception(json['msg']);
+        }
+        final list = _mapComicList(json['list']);
+        final pageCount = (json['pagecount'] ?? 0) is int
+            ? json['pagecount'] as int
+            : int.tryParse('${json['pagecount'] ?? 0}') ?? 0;
+        final curPage = (json['page'] ?? page) is int
+            ? json['page'] as int
+            : int.tryParse('${json['page'] ?? page}') ?? page;
+        final hasMore = pageCount > 0 ? curPage < pageCount : list.length >= pageSize;
+        return ComicListResponse(list: list, hasMore: hasMore);
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -205,60 +332,6 @@ class ApiService {
       }
       rethrow;
     }
-  }
-
-  // ---------------- Mock 数据兜底 ----------------
-  static HomeData _mockHomeData() {
-    return HomeData(
-      tabs: ['推荐', '冒险', '恋爱', '玄幻', '修真', '搞笑', '科幻'],
-      banner: BannerData(
-        title: '这是打倒魔王之后的故事——',
-        subTitle: '葬送的芙莉莲',
-        imageUrl: 'https://picsum.photos/seed/frieren/800/400',
-      ),
-      hotJapanese: [
-        ComicItem(id: '1', title: '我，当备胎女友就行了', cover: 'https://picsum.photos/seed/jp1/400/260', rank: '1'),
-        ComicItem(id: '2', title: '葬送者芙莉莲', cover: 'https://picsum.photos/seed/jp2/400/260'),
-        ComicItem(id: '3', title: '某天男主掉进了我家-AI翻译', cover: 'https://picsum.photos/seed/jp3/400/260'),
-        ComicItem(id: '4', title: '古见同学是沟通鲁蛇。', cover: 'https://picsum.photos/seed/jp4/400/260'),
-      ],
-      selectedChinese: [
-        ComicItem(id: '11', title: '我！天命大反派', cover: 'https://picsum.photos/seed/cn1/400/260'),
-        ComicItem(id: '12', title: '一人之下', cover: 'https://picsum.photos/seed/cn2/400/260'),
-        ComicItem(id: '13', title: '魔皇大管家', cover: 'https://picsum.photos/seed/cn3/400/260'),
-        ComicItem(id: '14', title: '我的徒弟都是大反派', cover: 'https://picsum.photos/seed/cn4/400/260'),
-      ],
-      selectedKorean: [
-        ComicItem(id: '21', title: '健身馆教练', cover: 'https://picsum.photos/seed/kr1/300/400', episode: '更新至第177话'),
-        ComicItem(id: '22', title: '铁血剑家猎犬的回归', cover: 'https://picsum.photos/seed/kr2/300/400', episode: '更新至第187话'),
-        ComicItem(id: '23', title: '深夜噪音', cover: 'https://picsum.photos/seed/kr3/300/400', episode: '更新至第173话'),
-      ],
-    );
-  }
-
-  static CategoryMeta _mockCategoryMeta() {
-    return CategoryMeta(
-      genres: [
-        '全部', '热血', '格斗', '武侠', '魔幻',
-        '魔法', '冒险', '爱情', '搞笑', '校园',
-        '科幻', '后宫', '励志', '职场', '美食',
-        '社会', '黑道', '战争', '历史'
-      ],
-      regions: ['全部', '国漫', '日漫', '韩漫', '美漫'],
-      statuses: ['全部', '连载', '完结'],
-    );
-  }
-
-  static ComicListResponse _mockComics(String genre, String region, String status, int page) {
-    final base = [
-      ComicItem(id: '101', title: '不后悔的第二次...', cover: 'https://picsum.photos/seed/cat1/300/400', episode: '更新至36话'),
-      ComicItem(id: '102', title: '关于和皇帝秘密...', cover: 'https://picsum.photos/seed/cat2/300/400', episode: '更新至52话'),
-      ComicItem(id: '103', title: '方便皇妃辞职了...', cover: 'https://picsum.photos/seed/cat3/300/400', episode: '更新至19话'),
-      ComicItem(id: '104', title: '我要和女主的妹...', cover: 'https://picsum.photos/seed/cat4/300/400', episode: '更新至118话'),
-      ComicItem(id: '105', title: '执剑之花', cover: 'https://picsum.photos/seed/cat5/300/400', episode: '更新至73话'),
-      ComicItem(id: '106', title: '那堆垃圾就是我...', cover: 'https://picsum.photos/seed/cat6/300/400', episode: '更新至52话'),
-    ];
-    return ComicListResponse(list: base, hasMore: page < 3);
   }
 }
 
@@ -275,19 +348,34 @@ class MainScaffold extends StatefulWidget {
 
 class _MainScaffoldState extends State<MainScaffold> {
   int _currentIndex = 0;
+  final Set<int> _loadedTabs = {0};
+
+  Widget _buildPage(int index) {
+    if (!_loadedTabs.contains(index)) {
+      return const SizedBox.shrink();
+    }
+    switch (index) {
+      case 0:
+        return const HomePage();
+      case 1:
+        return const CategoryPage();
+      case 2:
+        return const CommunityPage();
+      case 3:
+        return const BookshelfPage();
+      case 4:
+        return const MinePage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: const [
-          HomePage(),
-          CategoryPage(),
-          CommunityPage(),
-          BookshelfPage(),
-          MinePage(),
-        ],
+        children: List.generate(5, _buildPage),
       ),
       bottomNavigationBar: Container(
         height: 54 + MediaQuery.of(context).padding.bottom,
@@ -303,7 +391,10 @@ class _MainScaffoldState extends State<MainScaffold> {
             final isSelected = _currentIndex == index;
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _currentIndex = index),
+              onTap: () => setState(() {
+                _currentIndex = index;
+                _loadedTabs.add(index);
+              }),
               child: Container(
                 alignment: Alignment.center,
                 height: 54,
@@ -412,36 +503,36 @@ class _HomePageState extends State<HomePage> {
               return _buildErrorView(_loadData);
             }
             final data = snapshot.data!;
+            final sections = <Widget>[
+              const SizedBox(height: 8),
+              const CustomSearchBar(),
+              const SizedBox(height: 16),
+              _buildTopCategoryTabs(data.tabs),
+              const SizedBox(height: 14),
+              _buildBanner(data.banner),
+              const SizedBox(height: 12),
+              _buildFeatureCards(),
+              const SizedBox(height: 22),
+              _buildSectionHeader('热播日漫'),
+              const SizedBox(height: 12),
+              _buildTwoColGrid(data.hotJapanese),
+              const SizedBox(height: 24),
+              _buildSectionHeader('精选国漫'),
+              const SizedBox(height: 12),
+              _buildTwoColGrid(data.selectedChinese),
+              const SizedBox(height: 24),
+              _buildSectionHeader('精选韩漫'),
+              const SizedBox(height: 12),
+              _buildThreeColGrid(data.selectedKorean),
+              const SizedBox(height: 24),
+            ];
+
             return RefreshIndicator(
               onRefresh: () async => _loadData(),
-              child: SingleChildScrollView(
+              child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 8),
-                    const CustomSearchBar(),
-                    const SizedBox(height: 16),
-                    _buildTopCategoryTabs(data.tabs),
-                    const SizedBox(height: 14),
-                    _buildBanner(data.banner),
-                    const SizedBox(height: 12),
-                    _buildFeatureCards(),
-                    const SizedBox(height: 22),
-                    _buildSectionHeader('热播日漫'),
-                    const SizedBox(height: 12),
-                    _buildTwoColGrid(data.hotJapanese),
-                    const SizedBox(height: 24),
-                    _buildSectionHeader('精选国漫'),
-                    const SizedBox(height: 12),
-                    _buildTwoColGrid(data.selectedChinese),
-                    const SizedBox(height: 24),
-                    _buildSectionHeader('精选韩漫'),
-                    const SizedBox(height: 12),
-                    _buildThreeColGrid(data.selectedKorean),
-                    const SizedBox(height: 24),
-                  ],
-                ),
+                itemCount: sections.length,
+                itemBuilder: (context, index) => sections[index],
               ),
             );
           },
