@@ -7,6 +7,7 @@ import 'api_config.dart';
 import 'community_page.dart';
 import 'bookshelf_page.dart';
 import 'mine_page.dart';
+import 'splash_page.dart';
 
 void main() {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -28,7 +29,7 @@ class ComicApp extends StatelessWidget {
         scaffoldBackgroundColor: Colors.white,
         fontFamily: 'PingFang SC',
       ),
-      home: const MainScaffold(),
+      home: const SplashPage(nextPage: MainScaffold()),
     );
   }
 }
