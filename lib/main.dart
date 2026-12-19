@@ -464,7 +464,14 @@ class _MainScaffoldState extends State<MainScaffold> {
     }
     switch (index) {
       case 0:
-        return const HomePage();
+        return HomePage(
+          onOpenCommunity: () {
+            setState(() {
+              _currentIndex = 2;
+              _loadedTabs.add(2);
+            });
+          },
+        );
       case 1:
         return const CategoryPage();
       case 2:
@@ -566,7 +573,8 @@ class CustomSearchBar extends StatelessWidget {
 // ============================================================================
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final VoidCallback? onOpenCommunity;
+  const HomePage({super.key, this.onOpenCommunity});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -878,45 +886,34 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (hasRead) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ReaderPage(
-                            comicId: lastRead.comicId,
-                            comicTitle: lastRead.title,
-                            cover: lastRead.cover,
-                          ),
+                Container(
+                  height: 52,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: const Color(0xFFFFF5F0), borderRadius: BorderRadius.circular(10)),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.access_time, size: 18, color: Color(0xFFD9784B)),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          hasRead ? (lastRead.chapterTitle.isNotEmpty ? lastRead.chapterTitle : '最近在看') : '最近在看',
+                          style: const TextStyle(color: Color(0xFF8A5A44), fontSize: 12.5, fontWeight: FontWeight.w600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ).then((_) => _loadLastRead());
-                    }
-                  },
-                  child: Container(
-                    height: 52,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(color: const Color(0xFFFFF5F0), borderRadius: BorderRadius.circular(10)),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.access_time, size: 18, color: Color(0xFFD9784B)),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            hasRead ? (lastRead.chapterTitle.isNotEmpty ? lastRead.chapterTitle : '最近在看') : '最近在看',
-                            style: const TextStyle(color: Color(0xFF8A5A44), fontSize: 12.5, fontWeight: FontWeight.w600),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Container(
+                      ),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          widget.onOpenCommunity?.call();
+                        },
+                        child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
                           child: const Text('查看', style: TextStyle(color: Color(0xFF8A5A44), fontSize: 12, fontWeight: FontWeight.w600)),
-                        )
-                      ],
-                    ),
+                        ),
+                      )
+                    ],
                   ),
                 ),
               ],
