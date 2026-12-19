@@ -265,11 +265,6 @@ class _MinePageState extends State<MinePage> {
     }
   }
 
-  Future<void> _logout() async {
-    await AuthService.logout();
-    if (!mounted) return;
-    _loadProfile();
-  }
 
   @override
   Widget build(BuildContext context) {

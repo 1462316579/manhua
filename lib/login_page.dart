@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
+import 'api_config.dart';
 import 'auth_service.dart';
 
 // ============================================================================
@@ -42,7 +46,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
     if (!_agreed) {
-      _showTip('请先阅读并同意《用户协议》和《隐私协议》');
+      _showTip('请先阅读并同意《用户协议》');
       return;
     }
 
@@ -69,12 +73,41 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  Future<String> _fetchDisclaimer() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/v1/system/disclaimer'))
+          .timeout(const Duration(seconds: ApiConfig.timeoutSeconds));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final data = (json['data'] ?? {}) as Map;
+        final text = (data['disclaimer'] ?? '').toString().trim();
+        if (text.isNotEmpty) return text;
+      }
+    } catch (_) {}
+    return '暂无用户协议内容';
+  }
+
+  Future<void> _showUserAgreement() async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644))),
+    );
+    final content = await _fetchDisclaimer();
+    if (!mounted) return;
+    Navigator.pop(context); // close loading
+    _showAgreementDialog('用户协议', content);
+  }
+
   void _showAgreementDialog(String title, String content) {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-        content: Text(content, style: const TextStyle(height: 1.5, color: Color(0xFF555555))),
+        content: SingleChildScrollView(
+          child: Text(content, style: const TextStyle(height: 1.5, color: Color(0xFF555555))),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -246,14 +279,7 @@ class _LoginPageState extends State<LoginPage> {
                               text: '《用户协议》',
                               style: const TextStyle(color: Color(0xFFE5B83B)),
                               recognizer: TapGestureRecognizer()
-                                ..onTap = () => _showAgreementDialog('用户协议', '这里是栗子漫画用户服务协议正文内容。'),
-                            ),
-                            const TextSpan(text: ' 和 '),
-                            TextSpan(
-                              text: '《隐私协议》',
-                              style: const TextStyle(color: Color(0xFFE5B83B)),
-                              recognizer: TapGestureRecognizer()
-                                ..onTap = () => _showAgreementDialog('隐私协议', '我们严格保护您的个人隐私信息，仅用于账号登录与阅读记录同步。'),
+                                ..onTap = () { _showUserAgreement(); },
                             ),
                           ],
                         ),
