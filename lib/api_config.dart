@@ -4,7 +4,7 @@ class ApiConfig {
   static const String baseUrl = 'http://2026.homes/api.php';
 
   // 后端不可用时是否回退本地 Mock 数据
-  static const bool enableMockFallback = true;
+  static const bool enableMockFallback = false;
 
   // 请求超时（秒）
   static const int timeoutSeconds = 8;
