@@ -169,7 +169,16 @@ class UserApiService {
         final data = (json['data'] ?? json) as Map;
         final m = Map<String, dynamic>.from(data);
         final tasksRaw = (m['tasks'] ?? m['list'] ?? []) as List;
-        final tasks = tasksRaw.whereType<Map>().map((e) {
+        final tasks = tasksRaw.whereType<Map>().where((e) {
+          final t = Map<String, dynamic>.from(e);
+          // 后端任务停用时不显示
+          final taskStatus = t['task_status'] ?? t['task_open'] ?? t['is_open'] ?? t['enable'] ?? t['enabled'];
+          if (taskStatus != null) {
+            final v = '$taskStatus'.toLowerCase();
+            if (v == '0' || v == 'false' || v == 'disable' || v == 'disabled') return false;
+          }
+          return true;
+        }).map((e) {
           final t = Map<String, dynamic>.from(e);
           final statusNum = t['status'];
           String status = (t['status'] ?? 'locked').toString();
@@ -188,38 +197,21 @@ class UserApiService {
         }).toList();
 
         final completedCount = m['completedCount'] ?? m['completed_count'] ?? tasks.where((t) => t.status == 'completed').length;
-        final targetCount = m['targetCount'] ?? m['target_count'] ?? (tasks.isEmpty ? 3 : tasks.length);
+        final targetCount = m['targetCount'] ?? m['target_count'] ?? tasks.length;
 
         return TaskCenterData(
           targetCount: int.tryParse('$targetCount') ?? tasks.length,
           completedCount: int.tryParse('$completedCount') ?? 0,
           todayUnlimited: m['todayUnlimited'] == true || m['today_unlimited'] == 1,
-          tasks: tasks.isNotEmpty ? tasks : [
-            AdTaskItem(index: 1, title: '观看第 1 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'locked'),
-            AdTaskItem(index: 2, title: '观看第 2 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'locked'),
-            AdTaskItem(index: 3, title: '观看第 3 个广告', rewardDesc: '完成后可阅读至当天结束', status: 'locked'),
-          ],
+          tasks: tasks,
         );
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
-      if (enableMockFallback) {
-        await Future.delayed(const Duration(milliseconds: 200));
-        return TaskCenterData(
-          targetCount: 3,
-          completedCount: 1,
-          todayUnlimited: false,
-          tasks: [
-            AdTaskItem(index: 1, title: '观看第 1 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'completed'),
-            AdTaskItem(index: 2, title: '观看第 2 个广告', rewardDesc: '完成后获得 30 分钟阅读', status: 'in_progress'),
-            AdTaskItem(index: 3, title: '观看第 3 个广告', rewardDesc: '完成后可阅读至当天结束', status: 'locked'),
-          ],
-        );
-      }
       rethrow;
     }
   }
-}
+}}
 
 
 // ============================================================================
@@ -785,12 +777,19 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 20),
-                        // 3步进度条
-                        _buildStepProgress(),
-                        const SizedBox(height: 20),
-                        const Divider(height: 1, color: Color(0xFFF2F2F2)),
-                        ..._data!.tasks.map((task) => _buildTaskRow(task)),
+                        if (_data!.tasks.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 20),
+                            child: Text('暂无任务', style: TextStyle(color: Color(0xFF888888), fontSize: 14)),
+                          )
+                        else ...[
+                          const SizedBox(height: 20),
+                          // 3步进度条
+                          _buildStepProgress(),
+                          const SizedBox(height: 20),
+                          const Divider(height: 1, color: Color(0xFFF2F2F2)),
+                          ..._data!.tasks.map((task) => _buildTaskRow(task)),
+                        ],
                       ],
                     ),
                   ),
