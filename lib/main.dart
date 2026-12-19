@@ -582,20 +582,21 @@ class CustomSearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       height: 42,
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.only(left: 14, right: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? const Color(0xFF2A2A2C) : Colors.white,
         borderRadius: BorderRadius.circular(21),
       ),
       child: Row(
         children: [
-          const Icon(Icons.search, color: Color(0xFFB0B0B0), size: 20),
+          Icon(Icons.search, color: isDark ? const Color(0xFF8E8E93) : const Color(0xFFB0B0B0), size: 20),
           const SizedBox(width: 6),
-          const Expanded(
-            child: Text('搜漫画 作者名', style: TextStyle(color: Color(0xFF999999), fontSize: 15)),
+          Expanded(
+            child: Text('搜漫画 作者名', style: TextStyle(color: isDark ? const Color(0xFF8E8E93) : const Color(0xFF999999), fontSize: 15)),
           ),
           Container(
             height: 30,
@@ -652,13 +653,16 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFF2C2), Color(0xFFFFFAE8), Color(0xFFFFFFFF)],
-          stops: [0.0, 0.28, 0.45],
+          colors: isDark
+              ? const [Color(0xFF1A1710), Color(0xFF141311), Color(0xFF111111)]
+              : const [Color(0xFFFFF2C2), Color(0xFFFFFAE8), Color(0xFFFFFFFF)],
+          stops: const [0.0, 0.28, 0.45],
         ),
       ),
       child: SafeArea(
@@ -749,7 +753,9 @@ class _HomePageState extends State<HomePage> {
                     style: TextStyle(
                       fontSize: isSelected ? 17 : 15.5,
                       fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                      color: const Color(0xFF222222),
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? (isSelected ? const Color(0xFFF2F2F7) : const Color(0xFFAAAAAA))
+                          : (isSelected ? const Color(0xFF222222) : const Color(0xFF555555)),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -757,7 +763,10 @@ class _HomePageState extends State<HomePage> {
                     Container(
                       width: 18,
                       height: 3,
-                      decoration: BoxDecoration(color: const Color(0xFF222222), borderRadius: BorderRadius.circular(2)),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF2F2F7) : const Color(0xFF222222),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     )
                   else
                     const SizedBox(height: 3),
@@ -981,6 +990,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildSectionHeader(String title) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
@@ -994,13 +1004,13 @@ class _HomePageState extends State<HomePage> {
                 bottom: 1,
                 child: Container(height: 8, color: const Color(0xFFF8D568)),
               ),
-              Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF222222))),
+              Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: isDark ? const Color(0xFFF2F2F7) : const Color(0xFF222222))),
             ],
           ),
-          const Row(
+          Row(
             children: [
-              Text('更多', style: TextStyle(fontSize: 13.5, color: Color(0xFF888888))),
-              Icon(Icons.chevron_right, size: 18, color: Color(0xFF888888)),
+              Text('更多', style: TextStyle(fontSize: 13.5, color: isDark ? const Color(0xFF8E8E93) : const Color(0xFF888888))),
+              Icon(Icons.chevron_right, size: 18, color: isDark ? const Color(0xFF8E8E93) : const Color(0xFF888888)),
             ],
           ),
         ],
@@ -1068,10 +1078,10 @@ class _HomePageState extends State<HomePage> {
                 item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.8,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF222222),
+                  color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF2F2F7) : const Color(0xFF222222),
                 ),
               ),
             ],
@@ -1117,14 +1127,14 @@ class _HomePageState extends State<HomePage> {
                 item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF2F2F7) : const Color(0xFF222222)),
               ),
               const SizedBox(height: 2),
               Text(
                 item.episode ?? '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF8E8E93) : const Color(0xFF888888)),
               ),
             ],
           ),

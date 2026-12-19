@@ -512,7 +512,9 @@ class _CommunityPageState extends State<CommunityPage> {
                           style: TextStyle(
                             fontSize: isSelected ? 19 : 16,
                             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                            color: const Color(0xFF222222),
+                            color: isSelected
+                                ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF222222))
+                                : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFFCCCCCC) : const Color(0xFF333333)),
                           ),
                         ),
                         const SizedBox(height: 5),
@@ -521,7 +523,7 @@ class _CommunityPageState extends State<CommunityPage> {
                             width: 18,
                             height: 3.5,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF222222),
+                              color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF222222),
                               borderRadius: BorderRadius.circular(2),
                             ),
                           )
@@ -535,40 +537,50 @@ class _CommunityPageState extends State<CommunityPage> {
             ),
           ),
           // 右侧排序切换胶囊
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF5F5F5),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(_sorts.length, (index) {
-                final isSelected = _selectedSortIndex == index;
-                return GestureDetector(
-                  onTap: () {
-                    setState(() => _selectedSortIndex = index);
-                    _loadPosts(refresh: true);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: isSelected ? const Color(0xFFF5C644) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      _sorts[index],
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                        color: isSelected ? Colors.white : const Color(0xFF555555),
+          Builder(builder: (context) {
+            final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+            return Container(
+              height: 36,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: isDarkMode ? const Color(0xFF1E1E1E) : const Color(0xFFF5F5F5),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(_sorts.length, (index) {
+                  final isSelected = _selectedSortIndex == index;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      setState(() => _selectedSortIndex = index);
+                      _loadPosts(refresh: true);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      height: 30,
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isSelected ? const Color(0xFFF5C644) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Text(
+                        _sorts[index],
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? Colors.white
+                              : (isDarkMode ? const Color(0xFF888888) : const Color(0xFF555555)),
+                        ),
                       ),
                     ),
-                  ),
-                );
-              }),
-            ),
-          ),
+                  );
+                }),
+              ),
+            );
+          }),
         ],
       ),
     );
