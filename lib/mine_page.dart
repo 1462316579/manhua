@@ -11,6 +11,7 @@ import 'login_page.dart';
 import 'center_toast.dart';
 import 'feedback_page.dart';
 import 'personal_info_page.dart';
+import 'create_booklist_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -1308,23 +1309,36 @@ class _UserHomePageState extends State<UserHomePage> {
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Row(
-            children: [
-              Container(
-                width: 62,
-                height: 62,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEEEEEE),
-                  borderRadius: BorderRadius.circular(10),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () async {
+              final created = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute(builder: (_) => const CreateBookListPage()),
+              );
+              if (created == true && mounted) {
+                // 后续可刷新漫单列表
+                setState(() {});
+              }
+            },
+            child: Row(
+              children: [
+                Container(
+                  width: 62,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEEEEE),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.add, size: 30, color: Color(0xFF666666)),
                 ),
-                child: const Icon(Icons.add, size: 30, color: Color(0xFF666666)),
-              ),
-              const SizedBox(width: 14),
-              const Text(
-                '新建漫单',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666)),
-              ),
-            ],
+                const SizedBox(width: 14),
+                const Text(
+                  '新建漫单',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666)),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 65),
