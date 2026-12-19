@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'login_page.dart';
 import 'report_bottom_sheet.dart';
 import 'reader_page.dart';
 
@@ -390,12 +391,26 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
 
   Future<void> _onToggleCollect() async {
     if (_detail == null) return;
+    if (ApiConfig.authToken.isEmpty) {
+      final result = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+      );
+      if (result == true && mounted) {
+        // 登录成功后自动尝试收藏
+        final ok = await ComicDetailApiService.toggleCollect(_detail!.id, false);
+        if (ok && mounted) {
+          setState(() => _detail!.isCollected = true);
+        }
+      }
+      return;
+    }
     final next = !_detail!.isCollected;
     setState(() => _detail!.isCollected = next);
     final ok = await ComicDetailApiService.toggleCollect(_detail!.id, !next);
     if (!ok && mounted) {
       setState(() => _detail!.isCollected = !next);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('收藏失败，请先登录')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('收藏失败，请重试')));
     }
   }
 
