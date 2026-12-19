@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 import 'auth_service.dart';
 import 'theme_controller.dart';
+import 'login_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -254,59 +255,10 @@ class _MinePageState extends State<MinePage> {
   }
 
   Future<void> _showLoginDialog() async {
-    final usernameCtrl = TextEditingController();
-    final passwordCtrl = TextEditingController();
-    bool submitting = false;
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('登录'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: usernameCtrl,
-                    decoration: const InputDecoration(labelText: '账号'),
-                  ),
-                  TextField(
-                    controller: passwordCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: '密码'),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(onPressed: submitting ? null : () => Navigator.pop(context, false), child: const Text('取消')),
-                TextButton(
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          setDialogState(() => submitting = true);
-                          final r = await AuthService.login(
-                            username: usernameCtrl.text.trim(),
-                            password: passwordCtrl.text.trim(),
-                          );
-                          if (!context.mounted) return;
-                          if (r.ok) {
-                            Navigator.pop(context, true);
-                          } else {
-                            setDialogState(() => submitting = false);
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.message)));
-                          }
-                        },
-                  child: Text(submitting ? '登录中...' : '登录'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage()),
     );
-
     if (result == true) {
       _loadProfile();
     }
