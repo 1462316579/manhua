@@ -188,8 +188,8 @@ class ApiService {
       final hotList = _mapComicList(hotJson['list']);
       final latestList = _mapComicList(latestJson['list']);
 
-      // tabs 来自漫画分类（type_mid=12）
-      List<String> tabs = ['推荐', '冒险', '恋爱', '玄幻', '修真', '搞笑', '科幻'];
+      // tabs 来自后端漫画分类（type_mid=12），不使用硬编码
+      List<String> tabs = ['推荐'];
       if (typesRes.statusCode == 200) {
         final typesJson = jsonDecode(utf8.decode(typesRes.bodyBytes)) as Map<String, dynamic>;
         final typeList = (typesJson['list'] as List? ?? [])
@@ -198,7 +198,7 @@ class ApiService {
             .where((e) => e.isNotEmpty)
             .toList();
         if (typeList.isNotEmpty) {
-          tabs = ['推荐', ...typeList.take(10)];
+          tabs = ['推荐', ...typeList];
         }
       }
 
@@ -206,7 +206,7 @@ class ApiService {
       final banner = BannerData(
         title: bannerSource?.episode ?? '热门漫画推荐',
         subTitle: bannerSource?.title ?? '精彩不断',
-        imageUrl: bannerSource?.cover ?? 'https://picsum.photos/seed/banner/800/400',
+        imageUrl: bannerSource?.cover ?? '',
       );
 
       // 将真实数据分组填充到首页各区块（不足时复用）
@@ -219,11 +219,11 @@ class ApiService {
         return out;
       }
 
-      final hotJapanese = hotList.isNotEmpty ? pick(hotList, 0, 4) : _mockHomeData().hotJapanese;
-      final selectedChinese = latestList.isNotEmpty ? pick(latestList, 0, 4) : _mockHomeData().selectedChinese;
+      final hotJapanese = hotList.isNotEmpty ? pick(hotList, 0, 4) : <ComicItem>[];
+      final selectedChinese = latestList.isNotEmpty ? pick(latestList, 0, 4) : <ComicItem>[];
       final selectedKorean = (latestList.length > 4 ? latestList.sublist(4) : latestList).isNotEmpty
           ? pick(latestList.length > 4 ? latestList.sublist(4) : latestList, 0, 3)
-          : _mockHomeData().selectedKorean;
+          : <ComicItem>[];
 
       // 给热播区第一项补 rank
       if (hotJapanese.isNotEmpty) {
@@ -249,26 +249,65 @@ class ApiService {
     }
   }
 
-  // 获取分类筛选标签（对接 maccms-go：v1/types?type_mid=12）
+  // 获取分类筛选标签（对接 maccms-go：v1/types + manga/get_list 提取地区/状态）
   static Future<CategoryMeta> fetchCategoryMeta() async {
     try {
-      final res = await http.get(_uri('/v1/types', {'type_mid': '12'})).timeout(_timeout);
-      if (res.statusCode == 200) {
-        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final results = await Future.wait([
+        http.get(_uri('/v1/types', {'type_mid': '12'})).timeout(_timeout),
+        http.get(_uri('/manga/get_list', {'page': '1', 'limit': '100'})).timeout(_timeout),
+      ]);
+
+      final typesRes = results[0];
+      final listRes = results[1];
+
+      List<String> genres = ['全部'];
+      if (typesRes.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(typesRes.bodyBytes)) as Map<String, dynamic>;
         final typeList = (json['list'] as List? ?? [])
             .whereType<Map>()
             .map((e) => (e['type_name'] ?? '').toString())
             .where((e) => e.isNotEmpty)
             .toList();
-        final genres = <String>['全部', ...typeList];
-        // maccms 漫画模型没有与 UI 完全一致的地区/状态元数据，保留常用筛选项
-        return CategoryMeta(
-          genres: genres.isNotEmpty ? genres : _mockCategoryMeta().genres,
-          regions: const ['全部', '国漫', '日漫', '韩漫', '美漫'],
-          statuses: const ['全部', '连载', '完结'],
-        );
+        if (typeList.isNotEmpty) genres = ['全部', ...typeList];
       }
-      throw Exception('HTTP ${res.statusCode}');
+
+      // 从后端漫画数据中提取地区/状态（不硬编码）
+      final regionsSet = <String>{};
+      final statusesSet = <String>{};
+      if (listRes.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(listRes.bodyBytes)) as Map<String, dynamic>;
+        for (final item in (json['list'] as List? ?? [])) {
+          if (item is! Map) continue;
+          final area = (item['manga_area'] ?? item['area'] ?? '').toString().trim();
+          if (area.isNotEmpty) {
+            // 可能是逗号分隔
+            for (final a in area.split(RegExp(r'[,，/| ]+'))) {
+              final v = a.trim();
+              if (v.isNotEmpty) regionsSet.add(v);
+            }
+          }
+          // 状态：优先用状态字段，兜底用连载/完结语义
+          final statusRaw = (item['manga_status'] ?? '').toString().trim();
+          final serial = (item['manga_serial'] ?? '').toString().trim();
+          final remarks = (item['manga_remarks'] ?? '').toString();
+          if (statusRaw == '1' || serial == '1' || remarks.contains('连载') || remarks.contains('更新')) {
+            statusesSet.add('连载');
+          }
+          if (statusRaw == '0' && (serial == '0' || serial.isEmpty) || remarks.contains('完结') || remarks.contains('全')) {
+            statusesSet.add('完结');
+          }
+        }
+      }
+
+      final regions = ['全部', ...regionsSet];
+      final statuses = ['全部', ...(statusesSet.isEmpty ? <String>['连载', '完结'] : statusesSet.toList())];
+
+      // 如果后端完全没返回类型，也不要默默用硬编码
+      if (genres.length <= 1 && regions.length <= 1) {
+        throw Exception('empty meta');
+      }
+
+      return CategoryMeta(genres: genres, regions: regions, statuses: statuses);
     } catch (e) {
       if (enableMockFallback) return _mockCategoryMeta();
       rethrow;
