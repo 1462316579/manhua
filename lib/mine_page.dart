@@ -1173,8 +1173,8 @@ class _EggSunIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 68,
-      height: 56,
+      width: 64,
+      height: 64,
       child: CustomPaint(painter: _EggSunPainter()),
     );
   }
@@ -1186,25 +1186,27 @@ class _EggSunPainter extends CustomPainter {
     final borderPaint = Paint()
       ..color = const Color(0xFF222222)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4;
+      ..strokeWidth = 3.5;
     final yellowPaint = Paint()..color = const Color(0xFFF5C644);
 
-    // 黄色蛋白/蛋黄块
-    final ovalRect = Rect.fromLTWH(4, 12, size.width - 8, size.height - 16);
+    // 更圆的蛋形/圆形
+    final center = Offset(size.width * 0.54, size.height * 0.58);
+    final radius = size.width * 0.34;
+    final circlePath = Path()..addOval(Rect.fromCircle(center: center, radius: radius));
     canvas.save();
-    canvas.clipPath(Path()..addOval(ovalRect));
-    canvas.drawCircle(Offset(size.width * 0.62, size.height * 0.52), 20, yellowPaint);
+    canvas.clipPath(circlePath);
+    canvas.drawCircle(Offset(center.dx + radius * 0.35, center.dy - radius * 0.1), radius * 0.72, yellowPaint);
     canvas.restore();
-    canvas.drawOval(ovalRect, borderPaint);
+    canvas.drawPath(circlePath, borderPaint);
 
     // 左上角三条小光芒
     final rayPaint = Paint()
       ..color = const Color(0xFFF5C644)
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(2, 4), const Offset(6, 8), rayPaint);
-    canvas.drawLine(const Offset(10, 0), const Offset(11, 5), rayPaint);
-    canvas.drawLine(const Offset(18, 2), const Offset(16, 7), rayPaint);
+    canvas.drawLine(const Offset(6, 10), const Offset(11, 14), rayPaint);
+    canvas.drawLine(const Offset(14, 4), const Offset(15, 10), rayPaint);
+    canvas.drawLine(const Offset(24, 6), const Offset(21, 11), rayPaint);
   }
 
   @override
