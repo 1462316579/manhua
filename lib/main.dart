@@ -12,8 +12,11 @@ import 'reader_page.dart';
 import 'comic_detail_page.dart';
 import 'ranking_page.dart';
 import 'reading_history.dart';
+import 'theme_controller.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ThemeController.load();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.dark,
@@ -26,14 +29,35 @@ class ComicApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: '漫画App',
-      theme: ThemeData(
-        scaffoldBackgroundColor: Colors.white,
-        fontFamily: 'PingFang SC',
-      ),
-      home: const SplashPage(nextPage: MainScaffold()),
+    return ValueListenableBuilder<bool>(
+      valueListenable: ThemeController.isDark,
+      builder: (context, isDark, _) {
+        SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+          statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        ));
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: '漫画App',
+          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+          theme: ThemeData(
+            brightness: Brightness.light,
+            scaffoldBackgroundColor: const Color(0xFFF8F8F8),
+            fontFamily: 'PingFang SC',
+            colorScheme: const ColorScheme.light(primary: Color(0xFFF5C644)),
+            useMaterial3: false,
+          ),
+          darkTheme: ThemeData(
+            brightness: Brightness.dark,
+            scaffoldBackgroundColor: const Color(0xFF111111),
+            fontFamily: 'PingFang SC',
+            colorScheme: const ColorScheme.dark(primary: Color(0xFFF5C644), surface: Color(0xFF1C1C1E)),
+            useMaterial3: false,
+          ),
+          home: const SplashPage(nextPage: MainScaffold()),
+        );
+      },
     );
   }
 }
@@ -488,7 +512,13 @@ class _MainScaffoldState extends State<MainScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final navBg = isDark ? const Color(0xFF141414) : Colors.white;
+    final navBorder = isDark ? const Color(0xFF222222) : const Color(0xFFF2F2F2);
+    final selectedColor = isDark ? Colors.white : const Color(0xFF222222);
+    final unselectedColor = isDark ? const Color(0xFF666666) : const Color(0xFF888888);
     return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: IndexedStack(
         index: _currentIndex,
         children: List.generate(5, _buildPage),
@@ -496,9 +526,9 @@ class _MainScaffoldState extends State<MainScaffold> {
       bottomNavigationBar: Container(
         height: 54 + MediaQuery.of(context).padding.bottom,
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: Color(0xFFF2F2F2), width: 1)),
+        decoration: BoxDecoration(
+          color: navBg,
+          border: Border(top: BorderSide(color: navBorder, width: 1)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -520,7 +550,7 @@ class _MainScaffoldState extends State<MainScaffold> {
                   style: TextStyle(
                     fontSize: isSelected ? 16 : 15,
                     fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                    color: isSelected ? const Color(0xFF222222) : const Color(0xFF888888),
+                    color: isSelected ? selectedColor : unselectedColor,
                   ),
                 ),
               ),
@@ -1190,7 +1220,7 @@ class _CategoryPageState extends State<CategoryPage> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.white,
+      color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
       child: SafeArea(
         bottom: false,
         child: Column(

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'auth_service.dart';
+import 'theme_controller.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -215,6 +216,7 @@ class UserApiService {
   }
 }
 
+
 // ============================================================================
 // 3. 我的主页面 (MinePage)
 // ============================================================================
@@ -229,7 +231,6 @@ class MinePage extends StatefulWidget {
 class _MinePageState extends State<MinePage> {
   UserProfile? _profile;
   bool _loading = true;
-  bool _isDarkMode = false;
 
   @override
   void initState() {
@@ -269,9 +270,8 @@ class _MinePageState extends State<MinePage> {
                 children: [
                   TextField(
                     controller: usernameCtrl,
-                    decoration: const InputDecoration(labelText: '用户名'),
+                    decoration: const InputDecoration(labelText: '账号'),
                   ),
-                  const SizedBox(height: 8),
                   TextField(
                     controller: passwordCtrl,
                     obscureText: true,
@@ -280,37 +280,25 @@ class _MinePageState extends State<MinePage> {
                 ],
               ),
               actions: [
+                TextButton(onPressed: submitting ? null : () => Navigator.pop(context, false), child: const Text('取消')),
                 TextButton(
-                  onPressed: submitting ? null : () => Navigator.pop(context, false),
-                  child: const Text('取消'),
-                ),
-                ElevatedButton(
                   onPressed: submitting
                       ? null
                       : () async {
-                          final username = usernameCtrl.text.trim();
-                          final password = passwordCtrl.text;
-                          if (username.isEmpty || password.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('请输入用户名和密码')),
-                            );
-                            return;
-                          }
                           setDialogState(() => submitting = true);
-                          final res = await AuthService.login(username: username, password: password);
+                          final r = await AuthService.login(
+                            username: usernameCtrl.text.trim(),
+                            password: passwordCtrl.text.trim(),
+                          );
                           if (!context.mounted) return;
-                          if (res.ok) {
+                          if (r.ok) {
                             Navigator.pop(context, true);
                           } else {
                             setDialogState(() => submitting = false);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(res.message)),
-                            );
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.message)));
                           }
                         },
-                  child: submitting
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('登录'),
+                  child: Text(submitting ? '登录中...' : '登录'),
                 ),
               ],
             );
@@ -319,13 +307,7 @@ class _MinePageState extends State<MinePage> {
       },
     );
 
-    usernameCtrl.dispose();
-    passwordCtrl.dispose();
-
-    if (result == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('登录成功')),
-      );
+    if (result == true) {
       _loadProfile();
     }
   }
@@ -333,276 +315,255 @@ class _MinePageState extends State<MinePage> {
   Future<void> _logout() async {
     await AuthService.logout();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已退出登录')),
-    );
     _loadProfile();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading || _profile == null) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)));
-    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pageBg = isDark ? const Color(0xFF111111) : const Color(0xFFF8F8F8);
+    final cardBg = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+    final titleColor = isDark ? const Color(0xFFF2F2F7) : const Color(0xFF222222);
+    final subColor = isDark ? const Color(0xFF8E8E93) : const Color(0xFF888888);
+    final arrowColor = isDark ? const Color(0xFF636366) : const Color(0xFF999999);
+    final dividerColor = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F2);
+
+    final profile = _profile;
+    final nickname = profile?.nickname ?? (_loading ? '加载中...' : '未登录');
+    final roleText = profile?.roleText ?? '普通用户';
+    final cacheSize = profile?.cacheSize ?? '0 MB';
+    final version = profile?.version ?? 'v1.1.7';
+    final loggedIn = ApiConfig.authToken.isNotEmpty;
 
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFFFFEFB6),
-            Color(0xFFFFF9E8),
-            Color(0xFFF8F8F8),
-            Color(0xFFF8F8F8),
-          ],
-          stops: [0.0, 0.22, 0.36, 1.0],
-        ),
+      decoration: BoxDecoration(
+        color: pageBg,
+        gradient: isDark
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFFFFEFB6),
+                  Color(0xFFFFF9E8),
+                  Color(0xFFF8F8F8),
+                  Color(0xFFF8F8F8),
+                ],
+                stops: [0.0, 0.22, 0.36, 1.0],
+              ),
       ),
       child: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          child: Column(
-            children: [
-              const SizedBox(height: 8),
-              // 右上角日/夜间切换
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    onTap: () => setState(() => _isDarkMode = !_isDarkMode),
-                    child: Container(
-                      width: 54,
-                      height: 30,
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.85),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        width: 24,
-                        height: 24,
+        child: RefreshIndicator(
+          onRefresh: _loadProfile,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+            child: Column(
+              children: [
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: GestureDetector(
+                      onTap: () => ThemeController.toggle(),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: 54,
+                        height: 30,
+                        padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: _isDarkMode ? Colors.grey[300] : const Color(0xFFF5C644),
-                          borderRadius: BorderRadius.circular(6),
+                          color: isDark ? const Color(0xFF262626) : Colors.white.withOpacity(0.85),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(Icons.wb_sunny, size: 16, color: Color(0xFF222222)),
+                        alignment: isDark ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF5C644),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Icon(
+                            isDark ? Icons.dark_mode : Icons.wb_sunny,
+                            size: 15,
+                            color: isDark ? Colors.white : const Color(0xFF222222),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              // 用户头部信息
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: GestureDetector(
-                  onTap: () {
-                    if (!AuthService.isLoggedIn) {
-                      _showLoginDialog();
-                      return;
-                    }
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => UserHomePage(profile: _profile!)),
-                    );
-                  },
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (loggedIn) {
+                        final p = _profile;
+                        if (p != null) {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => UserHomePage(profile: p))).then((_) => _loadProfile());
+                        } else {
+                          _loadProfile();
+                        }
+                      } else {
+                        _showLoginDialog();
+                      }
+                    },
+                    child: Row(
+                      children: [
+                        const _CartoonAvatar(size: 64),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                nickname,
+                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: titleColor),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                loggedIn ? roleText : '点击登录账号',
+                                style: TextStyle(fontSize: 14, color: subColor, fontWeight: FontWeight.w500),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right, color: arrowColor, size: 22),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
                   child: Row(
                     children: [
-                      const _CartoonAvatar(size: 64),
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF141416) : const Color(0xFFF5F5F5),
+                          borderRadius: BorderRadius.circular(10),
+                          border: isDark ? Border.all(color: const Color(0xFF2A2A2C), width: 1) : null,
+                        ),
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(color: const Color(0xFFF5A623), borderRadius: BorderRadius.circular(6)),
+                          alignment: Alignment.center,
+                          child: const Text('S', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15, fontStyle: FontStyle.italic)),
+                        ),
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              _profile!.nickname,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF222222),
-                              ),
+                            Row(
+                              children: [
+                                Text('会员权益中心', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: titleColor)),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: isDark ? const Color(0xFFC8A64B) : const Color(0xFFE5C158), width: 1.2),
+                                  ),
+                                  child: Text(
+                                    'VIP',
+                                    style: TextStyle(
+                                      color: isDark ? const Color(0xFFD8B45A) : const Color(0xFFD9A326),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _profile!.roleText,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFF7A7A7A),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
+                            const SizedBox(height: 5),
+                            Text('享受专属铭牌、尊享线路以及免除广告', style: TextStyle(fontSize: 13, color: subColor)),
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_right, color: Color(0xFF888888), size: 22),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              // 会员权益中心卡片
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF5F5F5),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF5A623),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text(
-                          'S',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15, fontStyle: FontStyle.italic),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Text(
-                                '会员权益中心',
-                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: const Color(0xFFE5C158), width: 1.2),
-                                ),
-                                child: const Text(
-                                  'VIP',
-                                  style: TextStyle(
-                                    color: Color(0xFFD9A326),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    fontStyle: FontStyle.italic,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          const Text(
-                            '享受专属铭牌、尊享线路以及免除广告',
-                            style: TextStyle(fontSize: 13, color: Color(0xFF888888)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              // 功能菜单卡片
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  children: [
-                    _buildMenuItem('任务中心', trailingText: '阅读奖励', onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const TaskCenterPage()),
-                      );
-                    }),
-                    _buildDivider(),
-                    _buildMenuItem('我的消息'),
-                    _buildDivider(),
-                    _buildMenuItem('意见反馈'),
-                    _buildDivider(),
-                    _buildMenuItem('清理缓存', trailingText: _profile!.cacheSize, onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('缓存已清理'), duration: Duration(milliseconds: 700)),
-                      );
-                    }),
-                    _buildDivider(),
-                    _buildMenuItem('用户协议'),
-                    _buildDivider(),
-                    _buildMenuItem('隐私政策'),
-                    _buildDivider(),
-                    _buildMenuItem('关于应用', trailingText: _profile!.version),
-                    _buildDivider(),
-                    _buildMenuItem(
-                      AuthService.isLoggedIn ? '退出登录' : '登录账号',
-                      trailingText: AuthService.isLoggedIn ? '已登录' : '未登录',
-                      onTap: () {
-                        if (AuthService.isLoggedIn) {
+                const SizedBox(height: 14),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
+                  child: Column(
+                    children: [
+                      _buildMenuItem('任务中心', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: '阅读奖励', onTap: () {
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const TaskCenterPage()));
+                      }),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem('我的消息', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem('意见反馈', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem('清理缓存', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: cacheSize),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem('用户协议', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem('隐私政策', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem('关于应用', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: version),
+                      _buildDivider(dividerColor),
+                      _buildMenuItem(loggedIn ? '退出登录' : '登录账号', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
+                        if (loggedIn) {
                           _logout();
                         } else {
                           _showLoginDialog();
                         }
-                      },
-                    ),
-                  ],
+                      }),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 30),
-            ],
+                const SizedBox(height: 30),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildDivider() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16),
-      child: Divider(height: 1, thickness: 1, color: Color(0xFFF2F2F2)),
+  Widget _buildDivider(Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Divider(height: 1, thickness: 1, color: color),
     );
   }
 
-  Widget _buildMenuItem(String title, {String? trailingText, VoidCallback? onTap}) {
+  Widget _buildMenuItem(
+    String title, {
+    required Color titleColor,
+    required Color subColor,
+    required Color arrowColor,
+    String? trailingText,
+    VoidCallback? onTap,
+  }) {
     return InkWell(
       onTap: onTap ?? () {},
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
         child: Row(
           children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF222222),
-              ),
-            ),
+            Text(title, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: titleColor)),
             const Spacer(),
             if (trailingText != null) ...[
-              Text(
-                trailingText,
-                style: const TextStyle(fontSize: 14, color: Color(0xFF999999)),
-              ),
+              Text(trailingText, style: TextStyle(fontSize: 14, color: subColor)),
               const SizedBox(width: 6),
             ],
-            const Icon(Icons.chevron_right, size: 19, color: Color(0xFF999999)),
+            Icon(Icons.chevron_right, size: 19, color: arrowColor),
           ],
         ),
       ),
@@ -610,6 +571,54 @@ class _MinePageState extends State<MinePage> {
   }
 }
 
+class _CartoonAvatar extends StatelessWidget {
+  final double size;
+  const _CartoonAvatar({required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+      ),
+      child: ClipOval(child: CustomPaint(painter: _CartoonFacePainter())),
+    );
+  }
+}
+
+class _CartoonFacePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final black = Paint()
+      ..color = const Color(0xFF111111)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.045
+      ..strokeCap = StrokeCap.round;
+
+    final hairPath = Path()
+      ..moveTo(size.width * 0.45, size.height * 0.22)
+      ..quadraticBezierTo(size.width * 0.18, size.height * 0.12, size.width * 0.18, size.height * 0.45)
+      ..quadraticBezierTo(size.width * 0.16, size.height * 0.7, size.width * 0.3, size.height * 0.78);
+    canvas.drawPath(hairPath, black);
+
+    final faceRect = Rect.fromCenter(center: Offset(size.width * 0.56, size.height * 0.52), width: size.width * 0.48, height: size.height * 0.48);
+    canvas.drawOval(faceRect, black);
+
+    final dotPaint = Paint()..color = const Color(0xFF111111);
+    canvas.drawCircle(Offset(size.width * 0.5, size.height * 0.46), size.width * 0.025, dotPaint);
+    canvas.drawCircle(Offset(size.width * 0.64, size.height * 0.46), size.width * 0.025, dotPaint);
+
+    final mouthRect = Rect.fromCenter(center: Offset(size.width * 0.56, size.height * 0.63), width: size.width * 0.18, height: size.height * 0.14);
+    canvas.drawOval(mouthRect, black);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
 // ============================================================================
 // 4. 任务中心页面 (TaskCenterPage)
 // ============================================================================
@@ -1132,69 +1141,6 @@ class _UserHomePageState extends State<UserHomePage> {
 // ============================================================================
 // 6. 公共绘制组件（卡通头像 / 荷包蛋插画 / 背景大荷包蛋）
 // ============================================================================
-
-class _CartoonAvatar extends StatelessWidget {
-  final double size;
-  const _CartoonAvatar({required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
-      ),
-      child: ClipOval(
-        child: CustomPaint(painter: _CartoonFacePainter()),
-      ),
-    );
-  }
-}
-
-class _CartoonFacePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final black = Paint()
-      ..color = const Color(0xFF111111)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.045
-      ..strokeCap = StrokeCap.round;
-
-    // 头发轮廓（左侧弧形）
-    final hairPath = Path()
-      ..moveTo(size.width * 0.45, size.height * 0.22)
-      ..quadraticBezierTo(size.width * 0.18, size.height * 0.12, size.width * 0.18, size.height * 0.45)
-      ..quadraticBezierTo(size.width * 0.16, size.height * 0.7, size.width * 0.3, size.height * 0.78);
-    canvas.drawPath(hairPath, black);
-
-    // 脸部圆框
-    final faceRect = Rect.fromCenter(
-      center: Offset(size.width * 0.56, size.height * 0.52),
-      width: size.width * 0.48,
-      height: size.height * 0.48,
-    );
-    canvas.drawOval(faceRect, black);
-
-    // 眼睛
-    final dotPaint = Paint()..color = const Color(0xFF111111);
-    canvas.drawCircle(Offset(size.width * 0.5, size.height * 0.46), size.width * 0.025, dotPaint);
-    canvas.drawCircle(Offset(size.width * 0.64, size.height * 0.46), size.width * 0.025, dotPaint);
-
-    // 张嘴胡子/嘴巴椭圆
-    final mouthRect = Rect.fromCenter(
-      center: Offset(size.width * 0.56, size.height * 0.63),
-      width: size.width * 0.18,
-      height: size.height * 0.14,
-    );
-    canvas.drawOval(mouthRect, black);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
 class _EggSunIllustration extends StatelessWidget {
   const _EggSunIllustration();

@@ -277,7 +277,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   Widget build(BuildContext context) {
     if (_loading || _detail == null) {
       return const Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
         body: Center(child: CircularProgressIndicator(color: Color(0xFFF5C644))),
       );
     }
@@ -285,7 +285,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     final data = _detail!;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
       body: Column(
         children: [
           Expanded(
@@ -655,7 +655,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     return Container(
       padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPadding + 10),
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1C1E) : Colors.white,
         border: Border(top: BorderSide(color: Color(0xFFF2F2F2), width: 1)),
       ),
       child: Row(
@@ -741,9 +741,9 @@ class _ChapterCatalogPageState extends State<ChapterCatalogPage> {
     final chapters = _ascending ? widget.chapters : widget.chapters.reversed.toList();
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
