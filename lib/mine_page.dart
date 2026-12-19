@@ -468,14 +468,6 @@ class _MinePageState extends State<MinePage> {
                       _buildMenuItem('隐私政策', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
                       _buildDivider(dividerColor),
                       _buildMenuItem('关于应用', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: version),
-                      _buildDivider(dividerColor),
-                      _buildMenuItem(loggedIn ? '退出登录' : '登录账号', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
-                        if (loggedIn) {
-                          _logout();
-                        } else {
-                          _showLoginDialog();
-                        }
-                      }),
                     ],
                   ),
                 ),
