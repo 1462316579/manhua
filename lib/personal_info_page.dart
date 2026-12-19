@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'api_config.dart';
 import 'center_toast.dart';
+import 'change_password_sheet.dart';
 
 class PersonalInfoPage extends StatefulWidget {
   final String nickname;
@@ -243,6 +244,10 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                   _inputRow(label: '手机号', controller: _phoneCtrl, hint: '请输入手机号', keyboardType: TextInputType.phone),
                   _divider(),
                   _inputRow(label: '账号', controller: _qqCtrl, hint: '请输入账号'),
+                  _divider(),
+                  _tapRow(label: '密码', value: '******', onTap: () async {
+                    await ChangePasswordBottomSheet.show(context);
+                  }, placeholder: false),
                 ]),
               ],
             ),
