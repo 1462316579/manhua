@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
-import 'select_comic_page.dart';
+import 'add_comic_to_booklist_page.dart';
 
 class BookListComic {
   final String id;
@@ -293,15 +293,18 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
   }
 
   Future<void> _addComics() async {
-    final selected = await Navigator.push<List<SimpleComic>>(
+    final result = await Navigator.push<Set<String>>(
       context,
-      MaterialPageRoute(builder: (_) => const SelectComicPage(initialSelected: [], maxSelectCount: 20)),
+      MaterialPageRoute(
+        builder: (_) => AddComicToBookListPage(
+          bookListId: widget.bookListId,
+          initialSelectedIds: _detail!.comics.map((e) => e.id).toSet(),
+        ),
+      ),
     );
-    if (selected == null || selected.isEmpty || !mounted) return;
-    final (ok, msg) = await BookListDetailApiService.addComics(widget.bookListId, selected);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    if (ok) _loadDetail();
+    if (result != null && mounted) {
+      _loadDetail();
+    }
   }
 
   @override
