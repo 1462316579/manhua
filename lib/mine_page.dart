@@ -8,6 +8,7 @@ import 'auth_service.dart';
 import 'theme_controller.dart';
 import 'login_page.dart';
 import 'center_toast.dart';
+import 'feedback_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -485,7 +486,9 @@ class _MinePageState extends State<MinePage> {
                       _buildDivider(dividerColor),
                       _buildMenuItem('我的消息', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
                       _buildDivider(dividerColor),
-                      _buildMenuItem('意见反馈', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
+                      _buildMenuItem('意见反馈', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const FeedbackPage()));
+                      }),
                       _buildDivider(dividerColor),
                       _buildMenuItem('清理缓存', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: cacheSize),
                       _buildDivider(dividerColor),

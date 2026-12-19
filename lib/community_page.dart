@@ -409,6 +409,39 @@ class _CommunityPageState extends State<CommunityPage> {
     }
   }
 
+  void _showReportSheet(BuildContext context) {
+    final reasons = ['垃圾广告', '色情低俗', '人身攻击', '政治敏感', '侵权抄袭', '其他'];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('选择举报原因', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              ...reasons.map((r) => ListTile(
+                    title: Text(r, style: const TextStyle(fontSize: 15)),
+                    onTap: () {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已提交举报，我们会尽快处理'), duration: Duration(milliseconds: 1200)),
+                      );
+                    },
+                  )),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -618,7 +651,9 @@ class _CommunityPageState extends State<CommunityPage> {
                   ],
                 ),
               ),
-              const Icon(Icons.more_vert, color: Color(0xFF999999), size: 20),
+              PostMoreMenuButton(
+                onReport: () => _showReportSheet(context),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -902,6 +937,39 @@ class _PublishPostPageState extends State<PublishPostPage> {
     if (ok) Navigator.pop(context, true);
   }
 
+  void _showReportSheet(BuildContext context) {
+    final reasons = ['垃圾广告', '色情低俗', '人身攻击', '政治敏感', '侵权抄袭', '其他'];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('选择举报原因', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              ...reasons.map((r) => ListTile(
+                    title: Text(r, style: const TextStyle(fontSize: 15)),
+                    onTap: () {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已提交举报，我们会尽快处理'), duration: Duration(milliseconds: 1200)),
+                      );
+                    },
+                  )),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -972,6 +1040,136 @@ class _PublishPostPageState extends State<PublishPostPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+// ============================================================================
+// 帖子右上角“三个点 + 举报气泡菜单”组件
+// ============================================================================
+
+class PostMoreMenuButton extends StatefulWidget {
+  final VoidCallback? onReport;
+  const PostMoreMenuButton({super.key, this.onReport});
+
+  @override
+  State<PostMoreMenuButton> createState() => _PostMoreMenuButtonState();
+}
+
+class _PostMoreMenuButtonState extends State<PostMoreMenuButton> {
+  bool _isPressed = false;
+  OverlayEntry? _menuEntry;
+
+  void _toggleMenu() {
+    if (_menuEntry != null) {
+      _closeMenu();
+      return;
+    }
+    setState(() => _isPressed = true);
+
+    final RenderBox box = context.findRenderObject() as RenderBox;
+    final Offset buttonOffset = box.localToGlobal(Offset.zero);
+    final Size buttonSize = box.size;
+    final screenWidth = MediaQuery.of(context).size.width;
+
+    const menuWidth = 116.0;
+    const menuHeight = 50.0;
+
+    double left = buttonOffset.dx + buttonSize.width - menuWidth + 6;
+    if (left + menuWidth > screenWidth - 12) {
+      left = screenWidth - 12 - menuWidth;
+    }
+    if (left < 12) left = 12;
+    final double top = buttonOffset.dy + buttonSize.height + 4;
+
+    _menuEntry = OverlayEntry(
+      builder: (ctx) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _closeMenu,
+              ),
+            ),
+            Positioned(
+              left: left,
+              top: top,
+              width: menuWidth,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  height: menuHeight,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.12),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      _closeMenu();
+                      widget.onReport?.call();
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Icon(Icons.outlined_flag, size: 18, color: Color(0xFF222222)),
+                          SizedBox(width: 8),
+                          Text('举报', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xFF222222))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    Overlay.of(context).insert(_menuEntry!);
+  }
+
+  void _closeMenu() {
+    _menuEntry?.remove();
+    _menuEntry = null;
+    if (mounted) {
+      setState(() => _isPressed = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _closeMenu();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleMenu,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: _isPressed ? const Color(0xFFF2F2F2) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        alignment: Alignment.center,
+        child: const Icon(Icons.more_vert, color: Color(0xFF999999), size: 20),
       ),
     );
   }
