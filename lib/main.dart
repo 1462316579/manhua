@@ -88,7 +88,7 @@ class BannerData {
 
 class HomeData {
   final List<String> tabs;
-  final BannerData banner;
+  final BannerData? banner;
   final List<ComicItem> hotJapanese;
   final List<ComicItem> selectedChinese;
   final List<ComicItem> selectedKorean;
@@ -102,9 +102,10 @@ class HomeData {
   });
 
   factory HomeData.fromJson(Map<String, dynamic> json) {
+    final bannerJson = json['banner'];
     return HomeData(
       tabs: List<String>.from(json['tabs'] ?? []),
-      banner: BannerData.fromJson(json['banner'] ?? {}),
+      banner: bannerJson is Map<String, dynamic> ? BannerData.fromJson(bannerJson) : null,
       hotJapanese: (json['hotJapanese'] as List? ?? []).map((e) => ComicItem.fromJson(e)).toList(),
       selectedChinese: (json['selectedChinese'] as List? ?? []).map((e) => ComicItem.fromJson(e)).toList(),
       selectedKorean: (json['selectedKorean'] as List? ?? []).map((e) => ComicItem.fromJson(e)).toList(),
@@ -165,18 +166,20 @@ class ApiService {
         .toList();
   }
 
-  // 获取首页数据（对接 maccms-go：manga/get_hot + manga/get_latest + v1/types）
+  // 获取首页数据（对接 maccms-go：manga/get_hot + manga/get_latest + v1/types + 推荐9轮播）
   static Future<HomeData> fetchHomeData() async {
     try {
       final results = await Future.wait([
         http.get(_uri('/manga/get_hot')).timeout(_timeout),
         http.get(_uri('/manga/get_latest')).timeout(_timeout),
         http.get(_uri('/v1/types', {'type_mid': '12'})).timeout(_timeout),
+        http.get(_uri('/manga/get_list', {'level': '9', 'limit': '5', 'page': '1'})).timeout(_timeout),
       ]);
 
       final hotRes = results[0];
       final latestRes = results[1];
       final typesRes = results[2];
+      final bannerRes = results[3];
 
       if (hotRes.statusCode != 200 || latestRes.statusCode != 200) {
         throw Exception('HTTP ${hotRes.statusCode}/${latestRes.statusCode}');
@@ -202,12 +205,20 @@ class ApiService {
         }
       }
 
-      final bannerSource = hotList.isNotEmpty ? hotList.first : (latestList.isNotEmpty ? latestList.first : null);
-      final banner = BannerData(
-        title: bannerSource?.episode ?? '热门漫画推荐',
-        subTitle: bannerSource?.title ?? '精彩不断',
-        imageUrl: bannerSource?.cover ?? '',
-      );
+      // 轮播图：后端推荐9（manga_level=9），没有则不显示
+      BannerData? banner;
+      if (bannerRes.statusCode == 200) {
+        final bannerJson = jsonDecode(utf8.decode(bannerRes.bodyBytes)) as Map<String, dynamic>;
+        final bannerList = _mapComicList(bannerJson['list']);
+        if (bannerList.isNotEmpty) {
+          final b = bannerList.first;
+          banner = BannerData(
+            title: b.episode ?? '',
+            subTitle: b.title,
+            imageUrl: b.cover,
+          );
+        }
+      }
 
       // 将真实数据分组填充到首页各区块（不足时复用）
       List<ComicItem> pick(List<ComicItem> src, int start, int count) {
@@ -603,9 +614,13 @@ class _HomePageState extends State<HomePage> {
               const CustomSearchBar(),
               const SizedBox(height: 16),
               _buildTopCategoryTabs(data.tabs),
-              const SizedBox(height: 14),
-              _buildBanner(data.banner),
-              const SizedBox(height: 12),
+              if (data.banner != null) ...[
+                const SizedBox(height: 14),
+                _buildBanner(data.banner!),
+                const SizedBox(height: 12),
+              ] else ...[
+                const SizedBox(height: 14),
+              ],
               _buildFeatureCards(),
               const SizedBox(height: 22),
               _buildSectionHeader('热播日漫'),
