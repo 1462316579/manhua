@@ -1,8 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import 'auth_service.dart';
 import 'api_config.dart';
+import 'auth_service.dart';
 
 class SplashPage extends StatefulWidget {
   final Widget nextPage;
@@ -37,6 +38,7 @@ class _SplashPageState extends State<SplashPage> {
 
   @override
   Widget build(BuildContext context) {
+    final domain = Uri.tryParse(ApiConfig.baseUrl)?.host ?? ApiConfig.baseUrl;
     return Scaffold(
       backgroundColor: const Color(0xFFF8F7F5),
       body: Stack(
@@ -47,56 +49,52 @@ class _SplashPageState extends State<SplashPage> {
               painter: _SplashBgWatermarkPainter(),
             ),
           ),
+          // 主体内容（整体居中）
           SafeArea(
-            child: Column(
-              children: [
-                const Spacer(flex: 24),
-                // 核心 Logo 卡片
-                _buildLogoCard(),
-                const SizedBox(height: 46),
-                // 主标题
-                const Text(
-                  '栗子漫画',
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF1F1F1F),
-                    letterSpacing: 2.5,
-                    height: 1.1,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // 中间图标 + “栗子漫画”
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildLogoBlock(),
+                      const SizedBox(height: 18),
+                      const Text(
+                        '栗子漫画',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1A1A1A),
+                          height: 1.1,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 16),
-                // 副标题
-                const Text(
-                  '简单好用的追漫神器',
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w400,
-                    color: Color(0xFF9A9A9A),
-                    letterSpacing: 2.0,
-                  ),
-                ),
-                const Spacer(flex: 36),
-                // 底部域名胶囊
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFEFEF),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    Uri.tryParse(ApiConfig.baseUrl)?.host ?? ApiConfig.baseUrl,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF555555),
-                      letterSpacing: 1.0,
+                  const SizedBox(height: 34),
+                  // 底部域名胶囊
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFEFEF),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      domain,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF555555),
+                        letterSpacing: 1.0,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 68),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -104,15 +102,15 @@ class _SplashPageState extends State<SplashPage> {
     );
   }
 
-  Widget _buildLogoCard() {
+  // 栗子漫画 Logo 块（精修版，参考用户图）
+  Widget _buildLogoBlock() {
     return SizedBox(
-      width: 140,
-      height: 140,
+      width: 136,
+      height: 136,
       child: Stack(
         clipBehavior: Clip.none,
-        alignment: Alignment.center,
         children: [
-          // 白色圆角正方形底板 + 柔和暖色扩散阴影
+          // 柔和投影底板
           Container(
             width: 126,
             height: 126,
@@ -165,7 +163,7 @@ class _SplashPageState extends State<SplashPage> {
                 width: 12,
                 height: 12,
                 decoration: const BoxDecoration(
-                  color: Color(0xFFF5C644),
+                  color: Color(0xFFF3C64A),
                   shape: BoxShape.circle,
                 ),
               ),
@@ -177,78 +175,110 @@ class _SplashPageState extends State<SplashPage> {
   }
 }
 
-// 绘制内部栗子/荷包蛋图形：粗黑不规则椭圆框 + 偏右黄色圆芯
-class _ChestnutEggLogoPainter extends CustomPainter {
+// 左下角背景暗纹（低透明度抽象笔触）
+class _SplashBgWatermarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.5);
-    final rect = Rect.fromCenter(
-      center: center,
-      width: size.width * 0.96,
-      height: size.height * 0.86,
-    );
-
-    // 构建略微手绘感的不规则椭圆路径
-    final ovalPath = Path()
-      ..moveTo(rect.left + rect.width * 0.22, rect.top + rect.height * 0.06)
-      ..cubicTo(
-        rect.left + rect.width * 0.65, rect.top - rect.height * 0.02,
-        rect.right + rect.width * 0.02, rect.top + rect.height * 0.18,
-        rect.right - rect.width * 0.02, rect.top + rect.height * 0.52,
-      )
-      ..cubicTo(
-        rect.right - rect.width * 0.05, rect.bottom - rect.height * 0.08,
-        rect.left + rect.width * 0.58, rect.bottom + rect.height * 0.03,
-        rect.left + rect.width * 0.24, rect.bottom - rect.height * 0.04,
-      )
-      ..cubicTo(
-        rect.left - rect.width * 0.04, rect.bottom - rect.height * 0.14,
-        rect.left - rect.width * 0.04, rect.top + rect.height * 0.18,
-        rect.left + rect.width * 0.22, rect.top + rect.height * 0.06,
-      )
-      ..close();
-
-    // 裁剪内部，填充偏右的黄色实心大圆
-    canvas.save();
-    canvas.clipPath(ovalPath);
-    final yellowPaint = Paint()..color = const Color(0xFFF5C644);
-    canvas.drawCircle(
-      Offset(size.width * 0.61, size.height * 0.52),
-      size.width * 0.34,
-      yellowPaint,
-    );
-    canvas.restore();
-
-    // 绘制黑色粗描边
-    final borderPaint = Paint()
-      ..color = const Color(0xFF1A1A1A)
+    final paint = Paint()
+      ..color = const Color(0xFF8B8B8B).withOpacity(0.03)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5.5
-      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round;
-    canvas.drawPath(ovalPath, borderPaint);
+
+    // 左下角几条抽象线条，模拟图片里的淡水印
+    final baseX = -10.0;
+    final baseY = size.height * 0.68;
+
+    final p1 = Path()
+      ..moveTo(baseX + 10, baseY + 120)
+      ..quadraticBezierTo(baseX + 90, baseY + 40, baseX + 170, baseY + 95)
+      ..quadraticBezierTo(baseX + 210, baseY + 130, baseX + 260, baseY + 120);
+    canvas.drawPath(p1, paint);
+
+    final p2 = Path()
+      ..moveTo(baseX + 40, baseY + 160)
+      ..quadraticBezierTo(baseX + 120, baseY + 80, baseX + 210, baseY + 145);
+    canvas.drawPath(p2, paint);
+
+    final p3 = Path()
+      ..moveTo(baseX + 70, baseY + 190)
+      ..quadraticBezierTo(baseX + 150, baseY + 120, baseX + 250, baseY + 175)
+      ..quadraticBezierTo(baseX + 300, baseY + 205, baseX + 340, baseY + 185);
+    canvas.drawPath(p3, paint..strokeWidth = 1.0);
+
+    final p4 = Path()
+      ..moveTo(baseX + 150, baseY + 210)
+      ..quadraticBezierTo(baseX + 210, baseY + 165, baseX + 290, baseY + 205);
+    canvas.drawPath(p4, paint);
+
+    // 几个淡色小圆点/块，增加“栗子/抽象图形”氛围
+    final dotPaint = Paint()
+      ..color = const Color(0xFF8B8B8B).withOpacity(0.025)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(baseX + 165, baseY + 112), 10, dotPaint);
+    canvas.drawCircle(Offset(baseX + 230, baseY + 160), 7, dotPaint);
   }
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-// 左下角极淡水印暗纹（还原背景微弱层次感）
-class _SplashBgWatermarkPainter extends CustomPainter {
+// 中间“栗子壳 + 白色圆 + 黄色蛋黄”图形
+class _ChestnutEggLogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withOpacity(0.55)
+    final center = Offset(size.width * 0.50, size.height * 0.52);
+
+    // 栗子壳（深灰/黑，带轻微圆角的不规则外轮廓）
+    final shellPaint = Paint()
+      ..color = const Color(0xFF4A4A4A)
       ..style = PaintingStyle.fill;
 
-    final path = Path()
-      ..moveTo(0, size.height * 0.42)
-      ..quadraticBezierTo(size.width * 0.08, size.height * 0.55, size.width * 0.04, size.height * 0.68)
-      ..quadraticBezierTo(size.width * 0.14, size.height * 0.78, size.width * 0.08, size.height * 0.90)
-      ..quadraticBezierTo(size.width * 0.22, size.height * 0.96, size.width * 0.18, size.height)
-      ..lineTo(0, size.height)
+    final shellPath = Path();
+    shellPath.moveTo(center.dx - 25, center.dy - 18);
+    shellPath.quadraticBezierTo(center.dx - 30, center.dy - 2, center.dx - 22, center.dy + 16);
+    shellPath.quadraticBezierTo(center.dx - 10, center.dy + 28, center.dx + 2, center.dy + 28);
+    shellPath.quadraticBezierTo(center.dx + 14, center.dy + 24, center.dx + 18, center.dy + 14);
+    shellPath.quadraticBezierTo(center.dx + 8, center.dy + 6, center.dx + 2, center.dy - 2);
+    shellPath.quadraticBezierTo(center.dx - 4, center.dy - 12, center.dx - 12, center.dy - 22);
+    shellPath.quadraticBezierTo(center.dx - 20, center.dy - 24, center.dx - 25, center.dy - 18);
+    shellPath.close();
+    canvas.drawPath(shellPath, shellPaint);
+
+    // 壳顶部小尖（栗子蒂）
+    final tipPath = Path()
+      ..moveTo(center.dx - 16, center.dy - 23)
+      ..quadraticBezierTo(center.dx - 11, center.dy - 30, center.dx - 6, center.dy - 23)
+      ..quadraticBezierTo(center.dx - 11, center.dy - 20, center.dx - 16, center.dy - 23)
       ..close();
-    canvas.drawPath(path, paint);
+    canvas.drawPath(tipPath, shellPaint);
+
+    // 白色“蛋白”主体（略向右下的圆）
+    final eggWhitePaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+    final eggCenter = Offset(center.dx + 8, center.dy + 4);
+    canvas.drawCircle(eggCenter, 17.5, eggWhitePaint);
+
+    // 白色圆边缘细线（让白圆更清晰）
+    final eggStroke = Paint()
+      ..color = const Color(0xFFEDEDED)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    canvas.drawCircle(eggCenter, 17.5, eggStroke);
+
+    // 黄色蛋黄
+    final yolkPaint = Paint()
+      ..color = const Color(0xFFF2C94C)
+      ..style = PaintingStyle.fill;
+    final yolkCenter = Offset(eggCenter.dx + 7.5, eggCenter.dy - 2.5);
+    canvas.drawCircle(yolkCenter, 8.2, yolkPaint);
+
+    // 蛋黄高光（很轻）
+    final highlightPaint = Paint()
+      ..color = Colors.white.withOpacity(0.20)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(yolkCenter.dx - 2.2, yolkCenter.dy - 2.5), 2.1, highlightPaint);
   }
 
   @override
