@@ -1001,9 +1001,9 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 14,
-        childAspectRatio: 0.86,
+        crossAxisSpacing: 10,   // 列间距
+        mainAxisSpacing: 16,    // 行间距
+        childAspectRatio: 1.30, // 横版卡片宽高比（宽/总高）
       ),
       itemCount: items.length,
       itemBuilder: (context, index) {
@@ -1019,20 +1019,30 @@ class _HomePageState extends State<HomePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
+              AspectRatio(
+                aspectRatio: 16 / 10, // 横版封面 16:10
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.network(item.cover, fit: BoxFit.cover),
+                      Image.network(
+                        item.cover,
+                        fit: BoxFit.cover,
+                        cacheWidth: 560,
+                        errorBuilder: (_, __, ___) => Container(color: const Color(0xFFEEEEEE)),
+                      ),
                       if (item.rank != null && item.rank!.isNotEmpty)
                         Positioned(
                           left: 6,
-                          top: 4,
+                          top: 2,
                           child: Text(
                             item.rank!,
-                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFFD6456B)),
+                            style: const TextStyle(
+                              fontSize: 25,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFD6456B),
+                            ),
                           ),
                         ),
                     ],
@@ -1044,7 +1054,11 @@ class _HomePageState extends State<HomePage> {
                 item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+                style: const TextStyle(
+                  fontSize: 14.8,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF222222),
+                ),
               ),
             ],
           ),
