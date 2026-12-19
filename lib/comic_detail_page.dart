@@ -246,17 +246,41 @@ class ComicDetailApiService {
         if (chapters.isNotEmpty) break;
       }
 
-      // 猜你喜欢
+      // 猜你喜欢：优先同分类推荐，兜底热门
       final recs = <RecommendComic>[];
-      if (hotRes.statusCode == 200) {
+      final typeId = (data['type_id'] ?? data['manga_type_id'] ?? '').toString();
+      List<dynamic> recRaw = [];
+      if (typeId.isNotEmpty && typeId != '0') {
+        try {
+          // 优先 classify（线上兼容），失败再试 manga/get_list
+          final r = await http.get(Uri.parse('$baseUrl/v1/classify').replace(queryParameters: {
+            'type_id': typeId, 'page': '1', 'limit': '12'
+          })).timeout(_timeout);
+          if (r.statusCode == 200) {
+            final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+            recRaw = (j['list'] as List? ?? []);
+          }
+          if (recRaw.isEmpty) {
+            final r2 = await http.get(Uri.parse('$baseUrl/manga/get_list').replace(queryParameters: {
+              'type_id': typeId, 'page': '1', 'limit': '12'
+            })).timeout(_timeout);
+            if (r2.statusCode == 200) {
+              final j2 = jsonDecode(utf8.decode(r2.bodyBytes)) as Map<String, dynamic>;
+              recRaw = (j2['list'] as List? ?? []);
+            }
+          }
+        } catch (_) {}
+      }
+      if (recRaw.isEmpty && hotRes.statusCode == 200) {
         final hotJson = jsonDecode(utf8.decode(hotRes.bodyBytes)) as Map<String, dynamic>;
-        for (final item in (hotJson['list'] as List? ?? [])) {
-          if (item is! Map) continue;
-          final id = (item['manga_id'] ?? '').toString();
-          if (id == comicId) continue;
-          recs.add(RecommendComic.fromJson(Map<String, dynamic>.from(item)));
-          if (recs.length >= 6) break;
-        }
+        recRaw = (hotJson['list'] as List? ?? []);
+      }
+      for (final item in recRaw) {
+        if (item is! Map) continue;
+        final id = (item['manga_id'] ?? item['vod_id'] ?? '').toString();
+        if (id == comicId) continue;
+        recs.add(RecommendComic.fromJson(Map<String, dynamic>.from(item)));
+        if (recs.length >= 6) break;
       }
 
       return ComicDetailData(
