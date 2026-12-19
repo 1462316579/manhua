@@ -386,7 +386,7 @@ class _RankingPageState extends State<RankingPage> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderPage(comicId: comic.id, comicTitle: comic.title)));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderPage(comicId: comic.id, comicTitle: comic.title, cover: comic.cover)));
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -458,7 +458,7 @@ class _RankingPageState extends State<RankingPage> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderPage(comicId: comic.id, comicTitle: comic.title)));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderPage(comicId: comic.id, comicTitle: comic.title, cover: comic.cover)));
       },
       child: Padding(
         padding: const EdgeInsets.only(bottom: 16),

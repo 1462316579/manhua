@@ -10,6 +10,7 @@ import 'mine_page.dart';
 import 'splash_page.dart';
 import 'reader_page.dart';
 import 'ranking_page.dart';
+import 'reading_history.dart';
 
 void main() {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -574,17 +575,26 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _selectedTab = 0;
   late Future<HomeData> _homeFuture;
+  ReadingHistoryItem? _lastRead;
 
   @override
   void initState() {
     super.initState();
     _loadData();
+    _loadLastRead();
   }
 
   void _loadData() {
     setState(() {
       _homeFuture = ApiService.fetchHomeData();
     });
+    _loadLastRead();
+  }
+
+  Future<void> _loadLastRead() async {
+    final item = await ReadingHistoryService.getLastRead();
+    if (!mounted) return;
+    setState(() => _lastRead = item);
   }
 
   @override
@@ -622,7 +632,7 @@ class _HomePageState extends State<HomePage> {
               ] else ...[
                 const SizedBox(height: 14),
               ],
-              _buildFeatureCards(),
+              _buildFeatureCards(_lastRead),
               const SizedBox(height: 22),
               _buildSectionHeader('热播日漫'),
               const SizedBox(height: 12),
@@ -747,7 +757,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildFeatureCards() {
+  Widget _buildFeatureCards(ReadingHistoryItem? lastRead) {
+    final hasRead = lastRead != null && (lastRead.title.isNotEmpty || lastRead.comicId.isNotEmpty);
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
@@ -770,68 +782,141 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 child: Stack(
-                children: [
-                  const Text(
-                    '高分排行榜\n盛宴开启',
-                    style: TextStyle(color: Color(0xFFB57C1E), fontSize: 14, fontWeight: FontWeight.w800, height: 1.25),
-                  ),
-                  Positioned(
-                    right: -4,
-                    top: -4,
-                    child: Icon(Icons.emoji_events, size: 54, color: Colors.amber.withOpacity(0.45)),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      height: 30,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.55),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(color: const Color(0xFFEAC775), width: 1),
-                      ),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('漫画TOP 榜强势出炉', style: TextStyle(color: Color(0xFF8C5D12), fontSize: 11.5, fontWeight: FontWeight.w700)),
-                          Icon(Icons.chevron_right, size: 16, color: Color(0xFF8C5D12)),
-                        ],
-                      ),
+                  children: [
+                    const Text(
+                      '高分排行榜\n盛宴开启',
+                      style: TextStyle(color: Color(0xFFB57C1E), fontSize: 14, fontWeight: FontWeight.w800, height: 1.25),
                     ),
-                  )
-                ],
+                    Positioned(
+                      right: -4,
+                      top: -4,
+                      child: Icon(Icons.emoji_events, size: 54, color: Colors.amber.withOpacity(0.45)),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.55),
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(color: const Color(0xFFEAC775), width: 1),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('漫画TOP 榜强势出炉', style: TextStyle(color: Color(0xFF8C5D12), fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            Icon(Icons.chevron_right, size: 16, color: Color(0xFF8C5D12)),
+                          ],
+                        ),
+                      ),
+                    )
+                  ],
+                ),
               ),
             ),
-          ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               children: [
-                Container(
-                  height: 52,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: const Color(0xFFEEF5FC), borderRadius: BorderRadius.circular(10)),
-                  child: const Text('你还没阅读过漫画哦', style: TextStyle(color: Color(0xFF3E86C9), fontSize: 13.5, fontWeight: FontWeight.w600)),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (hasRead) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ReaderPage(
+                            comicId: lastRead.comicId,
+                            comicTitle: lastRead.title,
+                            cover: lastRead.cover,
+                          ),
+                        ),
+                      ).then((_) => _loadLastRead());
+                    }
+                  },
+                  child: Container(
+                    height: 52,
+                    padding: EdgeInsets.symmetric(horizontal: hasRead ? 8 : 0),
+                    alignment: hasRead ? Alignment.centerLeft : Alignment.center,
+                    decoration: BoxDecoration(color: const Color(0xFFEEF5FC), borderRadius: BorderRadius.circular(10)),
+                    child: hasRead
+                        ? Row(
+                            children: [
+                              if (lastRead.cover.isNotEmpty)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: Image.network(
+                                    lastRead.cover,
+                                    width: 30,
+                                    height: 40,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 30,
+                                      height: 40,
+                                      color: const Color(0xFFDDEAF7),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Container(width: 30, height: 40, decoration: BoxDecoration(color: const Color(0xFFDDEAF7), borderRadius: BorderRadius.circular(4))),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  lastRead.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Color(0xFF3E86C9), fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.2),
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Text('你还没阅读过漫画哦', style: TextStyle(color: Color(0xFF3E86C9), fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  ),
                 ),
                 const SizedBox(height: 8),
-                Container(
-                  height: 52,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(color: const Color(0xFFFFF5F0), borderRadius: BorderRadius.circular(10)),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.access_time, size: 18, color: Color(0xFFD9784B)),
-                      const SizedBox(width: 4),
-                      const Expanded(child: Text('最近在看', style: TextStyle(color: Color(0xFF8A5A44), fontSize: 12.5, fontWeight: FontWeight.w600))),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                        child: const Text('查看', style: TextStyle(color: Color(0xFF8A5A44), fontSize: 12, fontWeight: FontWeight.w600)),
-                      )
-                    ],
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (hasRead) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ReaderPage(
+                            comicId: lastRead.comicId,
+                            comicTitle: lastRead.title,
+                            cover: lastRead.cover,
+                          ),
+                        ),
+                      ).then((_) => _loadLastRead());
+                    }
+                  },
+                  child: Container(
+                    height: 52,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(color: const Color(0xFFFFF5F0), borderRadius: BorderRadius.circular(10)),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.access_time, size: 18, color: Color(0xFFD9784B)),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            hasRead ? (lastRead.chapterTitle.isNotEmpty ? lastRead.chapterTitle : '最近在看') : '最近在看',
+                            style: const TextStyle(color: Color(0xFF8A5A44), fontSize: 12.5, fontWeight: FontWeight.w600),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                          child: const Text('查看', style: TextStyle(color: Color(0xFF8A5A44), fontSize: 12, fontWeight: FontWeight.w600)),
+                        )
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -889,7 +974,7 @@ class _HomePageState extends State<HomePage> {
           onTap: () {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
             );
           },
           child: Column(
@@ -948,7 +1033,7 @@ class _HomePageState extends State<HomePage> {
           onTap: () {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
             );
           },
           child: Column(
@@ -1204,7 +1289,7 @@ class _CategoryPageState extends State<CategoryPage> {
                       onTap: () {
                         Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+                          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
                         );
                       },
                       child: Column(

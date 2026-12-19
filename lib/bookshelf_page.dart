@@ -372,7 +372,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
         );
       },
       child: Column(

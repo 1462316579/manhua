@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'reading_history.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -202,7 +203,8 @@ class ReaderApiService {
 class ReaderPage extends StatefulWidget {
   final String comicId;
   final String? comicTitle;
-  const ReaderPage({super.key, this.comicId = 'c1', this.comicTitle});
+  final String? cover;
+  const ReaderPage({super.key, this.comicId = 'c1', this.comicTitle, this.cover});
 
   @override
   State<ReaderPage> createState() => _ReaderPageState();
@@ -344,6 +346,15 @@ class _ReaderPageState extends State<ReaderPage> {
       _currentImages = content!.images;
       _loadingContent = false;
     });
+
+    // 保存最近阅读记录
+    // ignore: discarded_futures
+    ReadingHistoryService.saveLastRead(ReadingHistoryItem(
+      comicId: widget.comicId,
+      title: widget.comicTitle ?? _chaptersData?.comicTitle ?? '',
+      cover: widget.cover ?? '',
+      chapterTitle: ch.title,
+    ));
 
     // 预加载当前章节前几张 + 下一章
     WidgetsBinding.instance.addPostFrameCallback((_) {
