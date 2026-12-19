@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'auth_service.dart';
+import 'register_page.dart';
 
 // ============================================================================
 // 登录页面 (LoginPage)
@@ -317,7 +318,15 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 20),
               Center(
                 child: GestureDetector(
-                  onTap: () => _showTip('请在网站端注册账号后登录'),
+                  onTap: () async {
+                    final ok = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(builder: (_) => const RegisterPage()),
+                    );
+                    if (ok == true && mounted) {
+                      _showTip('注册成功，请登录');
+                    }
+                  },
                   child: Text(
                     '还没有账号? 立即注册',
                     style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: hintColor),

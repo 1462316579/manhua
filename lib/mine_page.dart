@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api_config.dart';
 import 'auth_service.dart';
@@ -233,11 +234,40 @@ class MinePage extends StatefulWidget {
 class _MinePageState extends State<MinePage> {
   UserProfile? _profile;
   bool _loading = true;
+  String _appVersion = '';
+  String _defaultAvatar = '';
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadAppVersion();
+    _loadAppConfig();
+  }
+
+  Future<void> _loadAppConfig() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/v1/system/disclaimer'))
+          .timeout(const Duration(seconds: ApiConfig.timeoutSeconds));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final data = (json['data'] ?? {}) as Map;
+        final portrait = (data['portrait'] ?? '').toString().trim();
+        if (!mounted) return;
+        setState(() => _defaultAvatar = portrait);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() {
+        _appVersion = 'v${info.version}';
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadProfile() async {
@@ -280,7 +310,7 @@ class _MinePageState extends State<MinePage> {
     final nickname = profile?.nickname ?? (_loading ? '加载中...' : '未登录');
     final roleText = profile?.roleText ?? '普通用户';
     final cacheSize = profile?.cacheSize ?? '0 MB';
-    final version = profile?.version ?? 'v1.1.7';
+    final version = _appVersion.isNotEmpty ? _appVersion : (profile?.version ?? '');
     final loggedIn = ApiConfig.authToken.isNotEmpty;
 
     return Container(
@@ -361,7 +391,7 @@ class _MinePageState extends State<MinePage> {
                     },
                     child: Row(
                       children: [
-                        const _CartoonAvatar(size: 64),
+                        _buildAvatar(size: 64, avatarUrl: (profile?.avatar ?? '').isNotEmpty ? profile!.avatar : _defaultAvatar),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -476,6 +506,35 @@ class _MinePageState extends State<MinePage> {
         ),
       ),
     );
+  }
+
+  Widget _buildAvatar({required double size, required String avatarUrl}) {
+    final url = avatarUrl.trim();
+    if (url.isNotEmpty) {
+      final resolved = url.startsWith('http://') || url.startsWith('https://')
+          ? url
+          : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+        ),
+        child: ClipOval(
+          child: Image.network(
+            resolved,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            gaplessPlayback: true, // helps gif continuity
+            errorBuilder: (_, __, ___) => CustomPaint(painter: _CartoonFacePainter()),
+          ),
+        ),
+      );
+    }
+    return _CartoonAvatar(size: size);
   }
 
   Widget _buildDivider(Color color) {
