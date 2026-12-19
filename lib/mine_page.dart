@@ -12,6 +12,7 @@ import 'center_toast.dart';
 import 'feedback_page.dart';
 import 'personal_info_page.dart';
 import 'create_booklist_page.dart';
+import 'booklist_detail_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -1056,6 +1057,32 @@ class _UserHomePageState extends State<UserHomePage> {
   bool _loadingMoments = false;
   bool _loadedMoments = false;
 
+  List<Map<String, dynamic>> _myBooklists = [];
+  bool _loadingBooklists = false;
+  bool _loadedBooklists = false;
+
+  Future<void> _loadMyBooklists() async {
+    if (_loadingBooklists) return;
+    setState(() => _loadingBooklists = true);
+    try {
+      final res = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/v1/user/booklist/list?page=1&limit=50'),
+        headers: {'Authorization': 'Bearer ${ApiConfig.authToken}'},
+      ).timeout(const Duration(seconds: 8));
+      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final list = (json['list'] as List? ?? (json['data'] is Map ? ((json['data'] as Map)['list'] as List? ?? []) : []));
+      if (!mounted) return;
+      setState(() {
+        _myBooklists = list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        _loadingBooklists = false;
+        _loadedBooklists = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() { _myBooklists = []; _loadingBooklists = false; _loadedBooklists = true; });
+    }
+  }
+
   Future<void> _loadMoments() async {
     if (_loadingMoments) return;
     setState(() => _loadingMoments = true);
@@ -1075,6 +1102,12 @@ class _UserHomePageState extends State<UserHomePage> {
         _loadedMoments = true;
       });
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMyBooklists();
   }
 
   Future<void> _deleteMoment(UserMomentItem item) async {
@@ -1317,8 +1350,8 @@ class _UserHomePageState extends State<UserHomePage> {
                 MaterialPageRoute(builder: (_) => const CreateBookListPage()),
               );
               if (created == true && mounted) {
-                // 后续可刷新漫单列表
-                setState(() {});
+                _loadedBooklists = false;
+                _loadMyBooklists();
               }
             },
             child: Row(
@@ -1326,25 +1359,70 @@ class _UserHomePageState extends State<UserHomePage> {
                 Container(
                   width: 62,
                   height: 62,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEEEEEE),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  decoration: BoxDecoration(color: const Color(0xFFEEEEEE), borderRadius: BorderRadius.circular(10)),
                   child: const Icon(Icons.add, size: 30, color: Color(0xFF666666)),
                 ),
                 const SizedBox(width: 14),
-                const Text(
-                  '新建漫单',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666)),
-                ),
+                const Text('新建漫单', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666))),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 65),
-        const Text(
-          '还没有创建漫单',
-          style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
+        const SizedBox(height: 18),
+        Expanded(
+          child: _loadingBooklists
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)))
+              : (_myBooklists.isEmpty
+                  ? const Center(child: Text('还没有创建漫单', style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      itemCount: _myBooklists.length,
+                      itemBuilder: (context, index) {
+                        final item = _myBooklists[index];
+                        final name = (item['name'] ?? item['title'] ?? '漫单').toString();
+                        final desc = (item['description'] ?? item['intro'] ?? '').toString();
+                        final id = (item['id'] ?? '').toString();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () async {
+                              final changed = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute(builder: (_) => BookListDetailPage(bookListId: id)),
+                              );
+                              if (changed == true && mounted) {
+                                _loadedBooklists = false;
+                                _loadMyBooklists();
+                              }
+                            },
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 62,
+                                  height: 62,
+                                  decoration: BoxDecoration(color: const Color(0xFFF5F5F5), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFEDEDED))),
+                                  child: const Icon(Icons.menu_book_rounded, color: Color(0xFFBDBDBD), size: 28),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF222222))),
+                                      const SizedBox(height: 4),
+                                      Text(desc.isEmpty ? '暂无简介' : desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: Color(0xFF999999))),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right, color: Color(0xFFCCCCCC), size: 20),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    )),
+        ),
       ],
     );
   }
