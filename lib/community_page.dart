@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'report_bottom_sheet.dart';
+import 'post_detail_page.dart';
 
 // ============================================================================
 // 1. 社区数据模型
@@ -575,7 +576,12 @@ class _CommunityPageState extends State<CommunityPage> {
 
   // 单条帖子卡片
   Widget _buildPostItem(CommunityPost post) {
-    return Container(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => PostDetailPage(postId: post.id)));
+      },
+      child: Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
       child: Column(
@@ -656,6 +662,7 @@ class _CommunityPageState extends State<CommunityPage> {
           ),
         ],
       ),
+    ),
     );
   }
 
