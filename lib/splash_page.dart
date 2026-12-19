@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'auth_service.dart';
+import 'api_config.dart';
 
 class SplashPage extends StatefulWidget {
   final Widget nextPage;
@@ -83,9 +84,9 @@ class _SplashPageState extends State<SplashPage> {
                     color: const Color(0xFFEFEFEF),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: const Text(
-                    'lizimh.com',
-                    style: TextStyle(
+                  child: Text(
+                    Uri.tryParse(ApiConfig.baseUrl)?.host ?? ApiConfig.baseUrl,
+                    style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 14.5,
                       fontWeight: FontWeight.w600,
@@ -132,10 +133,19 @@ class _SplashPageState extends State<SplashPage> {
                 ),
               ],
             ),
-            child: Center(
-              child: CustomPaint(
-                size: const Size(72, 60),
-                painter: _ChestnutEggLogoPainter(),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(30),
+              child: Image.asset(
+                'assets/images/app_icon.png',
+                width: 126,
+                height: 126,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Center(
+                  child: CustomPaint(
+                    size: const Size(72, 60),
+                    painter: _ChestnutEggLogoPainter(),
+                  ),
+                ),
               ),
             ),
           ),
