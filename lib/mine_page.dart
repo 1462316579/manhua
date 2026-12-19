@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api_config.dart';
@@ -398,7 +399,7 @@ class _MinePageState extends State<MinePage> {
                           if (avatar is SizedBox && (avatar.width == 0.0 || avatar.width == null) && avatar.child == null) {
                             return <Widget>[];
                           }
-                          return <Widget>[avatar, const SizedBox(width: 14)];
+                          return <Widget>[GestureDetector(onTap: () { if (loggedIn) { _pickAndUploadAvatar(); } else { _showLoginDialog(); } }, child: avatar), const SizedBox(width: 14)];
                         })(),
                         Expanded(
                           child: Column(
@@ -515,6 +516,41 @@ class _MinePageState extends State<MinePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _pickAndUploadAvatar() async {
+    if (!_isLoggedIn) {
+      _showLoginDialog();
+      return;
+    }
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1024, imageQuality: 85);
+      if (picked == null) return;
+      if (!mounted) return;
+      showDialog(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644))));
+      final uri = Uri.parse('${ApiConfig.baseUrl}/v1/user/avatar');
+      final req = http.MultipartRequest('POST', uri);
+      final token = ApiConfig.authToken;
+      if (token.isNotEmpty) req.headers['Authorization'] = 'Bearer $token';
+      req.files.add(await http.MultipartFile.fromPath('avatar', picked.path));
+      final streamed = await req.send().timeout(const Duration(seconds: 20));
+      final res = await http.Response.fromStream(streamed);
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final ok = (json['code'] ?? 0) == 1;
+      final msg = (json['msg'] ?? (ok ? '上传成功' : '上传失败')).toString();
+      CenterToast.show(context, msg);
+      if (ok) {
+        await _loadProfile();
+      }
+    } catch (_) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+        CenterToast.show(context, '上传失败');
+      }
+    }
   }
 
   Widget _buildAvatar({required double size, required String avatarUrl}) {
