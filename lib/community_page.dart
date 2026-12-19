@@ -146,6 +146,96 @@ class CommunityApiService {
       rethrow;
     }
   }
+
+  static CommunityPostResponse _mockPosts(String channel, String sort, int page) {
+    final all = <CommunityPost>[
+      CommunityPost(
+        id: '1',
+        userName: 'ffututur',
+        avatar: '',
+        isVip: false,
+        timeAgo: '47分钟前',
+        content: '喵的，好想谈恋爱啊',
+        views: 1,
+        comments: 0,
+        likes: 1,
+        attachmentType: 'none',
+      ),
+      CommunityPost(
+        id: '2',
+        userName: '落后雨',
+        avatar: '',
+        isVip: false,
+        timeAgo: '54分钟前',
+        content: '怎么老是看不了视频得免费时长',
+        views: 0,
+        comments: 0,
+        likes: 0,
+        attachmentType: 'none',
+      ),
+      CommunityPost(
+        id: '3',
+        userName: '落花雾',
+        avatar: 'https://picsum.photos/seed/avatar3/100/100',
+        isVip: false,
+        timeAgo: '56分钟前',
+        content: '真男人都选天花',
+        views: 3,
+        comments: 0,
+        likes: 1,
+        attachmentType: 'comic',
+        comic: ComicAttachment(
+          title: '魔都精兵的奴隶',
+          cover: 'https://picsum.photos/seed/slave/200/280',
+          author: '竹村洋平,タカヒロ',
+          tags: ['冒险', '魔幻'],
+        ),
+      ),
+      CommunityPost(
+        id: '4',
+        userName: '东南西北......',
+        avatar: '',
+        isVip: true,
+        timeAgo: '1小时前',
+        content: '翻译点旧的韩漫',
+        views: 7,
+        comments: 0,
+        likes: 0,
+        attachmentType: 'none',
+      ),
+      CommunityPost(
+        id: '5',
+        userName: 'ZJ1425',
+        avatar: '',
+        isVip: false,
+        timeAgo: '1小时前',
+        content: '有没有看过这部漫画的大佬们有女主吗？能说一下吗，谢谢',
+        views: 54,
+        comments: 2,
+        likes: 0,
+        attachmentType: 'comic',
+        comic: ComicAttachment(
+          title: '笑脸-AI翻译',
+          cover: 'https://picsum.photos/seed/smile/200/280',
+          author: '이저넥',
+          tags: ['动作', '奇幻', '热血'],
+        ),
+      ),
+      CommunityPost(
+        id: '6',
+        userName: '读者354791',
+        avatar: '',
+        isVip: false,
+        timeAgo: '1小时前',
+        content: '求画风好的漫画 最好是纯爱 或者大女主😋😋',
+        views: 48,
+        comments: 2,
+        likes: 1,
+        attachmentType: 'none',
+      ),
+    ];
+    return CommunityPostResponse(list: all, hasMore: page < 3);
+  }
 }
 
 // ============================================================================

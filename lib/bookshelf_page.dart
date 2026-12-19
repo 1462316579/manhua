@@ -132,6 +132,35 @@ class BookshelfApiService {
       rethrow;
     }
   }
+
+  static BookshelfListResponse _mockFavorites(String sort) {
+    final windBreaker = BookshelfComic(
+      id: '101',
+      title: 'WIND BREAKER',
+      cover: 'https://picsum.photos/seed/windbreaker/300/400',
+      latestEpisode: '更新至第240话',
+      dateText: '2026-12-15',
+      collectTime: 100,
+    );
+    final gangho = BookshelfComic(
+      id: '102',
+      title: '最强传说姜海孝',
+      cover: 'https://picsum.photos/seed/gangho/300/400',
+      latestEpisode: '更新至第300话',
+      dateText: '2026-02-27',
+      collectTime: 200,
+    );
+
+    List<BookshelfComic> sorted;
+    if (sort == 'latest_collect') {
+      sorted = [gangho, windBreaker];
+    } else if (sort == 'earliest_collect') {
+      sorted = [windBreaker, gangho];
+    } else {
+      sorted = [windBreaker, gangho];
+    }
+    return BookshelfListResponse(list: sorted);
+  }
 }
 
 // ============================================================================

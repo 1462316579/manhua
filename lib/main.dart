@@ -335,6 +335,60 @@ class ApiService {
       rethrow;
     }
   }
+
+  // ---------------- Mock 数据兜底 ----------------
+  static HomeData _mockHomeData() {
+    return HomeData(
+      tabs: ['推荐', '冒险', '恋爱', '玄幻', '修真', '搞笑', '科幻'],
+      banner: BannerData(
+        title: '这是打倒魔王之后的故事——',
+        subTitle: '葬送的芙莉莲',
+        imageUrl: 'https://picsum.photos/seed/frieren/800/400',
+      ),
+      hotJapanese: [
+        ComicItem(id: '1', title: '我，当备胎女友就行了', cover: 'https://picsum.photos/seed/jp1/400/260', rank: '1'),
+        ComicItem(id: '2', title: '葬送者芙莉莲', cover: 'https://picsum.photos/seed/jp2/400/260'),
+        ComicItem(id: '3', title: '某天男主掉进了我家-AI翻译', cover: 'https://picsum.photos/seed/jp3/400/260'),
+        ComicItem(id: '4', title: '古见同学是沟通鲁蛇。', cover: 'https://picsum.photos/seed/jp4/400/260'),
+      ],
+      selectedChinese: [
+        ComicItem(id: '11', title: '我！天命大反派', cover: 'https://picsum.photos/seed/cn1/400/260'),
+        ComicItem(id: '12', title: '一人之下', cover: 'https://picsum.photos/seed/cn2/400/260'),
+        ComicItem(id: '13', title: '魔皇大管家', cover: 'https://picsum.photos/seed/cn3/400/260'),
+        ComicItem(id: '14', title: '我的徒弟都是大反派', cover: 'https://picsum.photos/seed/cn4/400/260'),
+      ],
+      selectedKorean: [
+        ComicItem(id: '21', title: '健身馆教练', cover: 'https://picsum.photos/seed/kr1/300/400', episode: '更新至第177话'),
+        ComicItem(id: '22', title: '铁血剑家猎犬的回归', cover: 'https://picsum.photos/seed/kr2/300/400', episode: '更新至第187话'),
+        ComicItem(id: '23', title: '深夜噪音', cover: 'https://picsum.photos/seed/kr3/300/400', episode: '更新至第173话'),
+      ],
+    );
+  }
+
+  static CategoryMeta _mockCategoryMeta() {
+    return CategoryMeta(
+      genres: [
+        '全部', '热血', '格斗', '武侠', '魔幻',
+        '魔法', '冒险', '爱情', '搞笑', '校园',
+        '科幻', '后宫', '励志', '职场', '美食',
+        '社会', '黑道', '战争', '历史'
+      ],
+      regions: ['全部', '国漫', '日漫', '韩漫', '美漫'],
+      statuses: ['全部', '连载', '完结'],
+    );
+  }
+
+  static ComicListResponse _mockComics(String genre, String region, String status, int page) {
+    final base = [
+      ComicItem(id: '101', title: '不后悔的第二次...', cover: 'https://picsum.photos/seed/cat1/300/400', episode: '更新至36话'),
+      ComicItem(id: '102', title: '关于和皇帝秘密...', cover: 'https://picsum.photos/seed/cat2/300/400', episode: '更新至52话'),
+      ComicItem(id: '103', title: '方便皇妃辞职了...', cover: 'https://picsum.photos/seed/cat3/300/400', episode: '更新至19话'),
+      ComicItem(id: '104', title: '我要和女主的妹...', cover: 'https://picsum.photos/seed/cat4/300/400', episode: '更新至118话'),
+      ComicItem(id: '105', title: '执剑之花', cover: 'https://picsum.photos/seed/cat5/300/400', episode: '更新至73话'),
+      ComicItem(id: '106', title: '那堆垃圾就是我...', cover: 'https://picsum.photos/seed/cat6/300/400', episode: '更新至52话'),
+    ];
+    return ComicListResponse(list: base, hasMore: page < 3);
+  }
 }
 
 // ============================================================================
