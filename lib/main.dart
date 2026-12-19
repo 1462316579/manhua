@@ -9,6 +9,7 @@ import 'bookshelf_page.dart';
 import 'mine_page.dart';
 import 'splash_page.dart';
 import 'reader_page.dart';
+import 'ranking_page.dart';
 
 void main() {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -752,18 +753,23 @@ class _HomePageState extends State<HomePage> {
       child: Row(
         children: [
           Expanded(
-            child: Container(
-              height: 112,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFFFFF2BE), Color(0xFFFFE394)],
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const RankingPage()));
+              },
+              child: Container(
+                height: 112,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFFFF2BE), Color(0xFFFFE394)],
+                  ),
                 ),
-              ),
-              child: Stack(
+                child: Stack(
                 children: [
                   const Text(
                     '高分排行榜\n盛宴开启',
@@ -798,6 +804,7 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
             ),
+          ),
           ),
           const SizedBox(width: 10),
           Expanded(
