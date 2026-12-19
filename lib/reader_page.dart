@@ -119,11 +119,13 @@ class ReaderApiService {
               final s = segs[i];
               final parts = s.split('\$');
               // 格式：章节名#封面图$章节地址（同一段内，旧版换行分章）
-              if (parts.length == 2 && parts[0].contains('#')) {
+              // 也兼容直连多图：章节名#封面图$图1$图2$图3（不使用#分隔图片）
+              if (parts.length >= 2 && parts[0].contains('#')) {
                 final left = parts[0];
                 final hashIdx = left.indexOf('#');
                 final title = left.substring(0, hashIdx).trim();
-                final id = parts[1].trim();
+                final rest = parts.sublist(1).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+                final id = rest.join('\$'); // 地址或多图直链
                 if (title.isNotEmpty) {
                   chapters.add(ChapterItem(id: id.isNotEmpty ? id : title, title: title));
                 }
@@ -150,11 +152,18 @@ class ReaderApiService {
               final title = parts[0].trim();
               String id = parts.length > 1 ? parts[1].trim() : title;
               if (parts.length > 2) {
-                final a = parts[1].trim();
-                final b = parts[2].trim();
-                if (isImg(a) && isUrlLike(b)) id = b;       // 标题$封面$地址
-                else if (isImg(b) && isUrlLike(a)) id = a;  // 标题$地址$封面
-                else id = b; // 默认 标题$封面$地址
+                final rest = parts.sublist(1).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+                final imgCount = rest.where((e) => isImg(e) || isUrlLike(e)).length;
+                // 旧版多图直连：标题$图1$图2$图3（不需要#）
+                if (rest.length >= 2 && imgCount == rest.length && rest.where(isImg).length >= 2) {
+                  id = rest.join('\$');
+                } else {
+                  final a = parts[1].trim();
+                  final b = parts[2].trim();
+                  if (isImg(a) && isUrlLike(b)) id = b;       // 标题$封面$地址
+                  else if (isImg(b) && isUrlLike(a)) id = a;  // 标题$地址$封面
+                  else id = b; // 默认 标题$封面$地址
+                }
               }
               if (title.isNotEmpty) {
                 chapters.add(ChapterItem(id: id.isNotEmpty ? id : title, title: title));
@@ -204,12 +213,38 @@ class ReaderApiService {
     } catch (_) {}
   }
 
+  static List<String> _parseDirectImages(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return [];
+    // 支持旧版多图直连：$图1$图2$图3 或 图1$图2$图3
+    final parts = s.split('\$').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    bool isImg(String v) {
+      final l = v.toLowerCase();
+      return l.startsWith('http://') || l.startsWith('https://');
+    }
+    final imgs = parts.where(isImg).toList();
+    if (imgs.length >= 2) return imgs;
+    if (imgs.length == 1 && parts.length <= 2) return imgs;
+    // 单个直链图片
+    if (isImg(s)) return [s];
+    return [];
+  }
+
   static Future<ChapterContentResponse> fetchChapterContent({
     required String comicId,
     required String chapterId,
     required String line,
   }) async {
     try {
+      // 兼容旧版多图直连：$图1$图2$图3（不需要#）
+      final direct = _parseDirectImages(chapterId);
+      if (direct.isNotEmpty) {
+        return ChapterContentResponse(
+          chapterId: chapterId,
+          chapterTitle: '',
+          images: direct,
+        );
+      }
       // maccms-go 漫画图片内容接口因站点/源不同差异较大，这里预留对接点；
       // 若后端提供标准图片列表接口可在此映射。当前优先尝试通用接口。
       final uri = Uri.parse('$baseUrl/manga/get_chapter').replace(queryParameters: {

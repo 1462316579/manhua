@@ -150,12 +150,14 @@ class ComicDetailApiService {
           final s = segs[i];
           final parts = s.split('\$');
           // 格式：章节名#封面图$章节地址（同一段内，旧版换行分章）
-          if (parts.length == 2 && parts[0].contains('#')) {
+          // 也兼容直连多图：章节名#封面图$图1$图2$图3（不使用#分隔图片）
+          if (parts.length >= 2 && parts[0].contains('#')) {
             final left = parts[0];
             final hashIdx = left.indexOf('#');
             final title = left.substring(0, hashIdx).trim();
             final configuredThumb = left.substring(hashIdx + 1).trim();
-            final sourceUrl = parts[1].trim();
+            final rest = parts.sublist(1).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+            final sourceUrl = rest.join('\$');
             if (title.isNotEmpty) {
               chapters.add(ChapterPreview(
                 id: sourceUrl.isNotEmpty ? sourceUrl : title,
@@ -208,20 +210,30 @@ class ComicDetailApiService {
           final t = parts[0].trim();
           if (t.isEmpty) continue;
           String sourceUrl = parts.length > 1 ? parts[1].trim() : '';
-          String configuredThumb = parts.length > 2 ? parts[2].trim() : '';
+          String configuredThumb = '';
           if (parts.length > 2) {
-            final a = sourceUrl;
-            final b = configuredThumb;
-            // 支持两种格式：标题$封面$地址（用户指定） / 标题$地址$封面（兼容）
-            if (isImg(a) && isUrlLike(b)) {
-              configuredThumb = a;
-              sourceUrl = b;
-            } else if (isImg(b) && isUrlLike(a)) {
-              // already name$url$thumb
+            final rest = parts.sublist(1).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+            final allImages = rest.isNotEmpty && rest.every((e) => isUrlLike(e));
+            final hasMultiImages = rest.length >= 2 && allImages && !isImg(rest[0]) ? false : (rest.length >= 2 && allImages);
+            // 旧版多图直连：标题$图1$图2$图3（不需要#）
+            if (hasMultiImages && rest.where((e) => isImg(e)).length >= 2) {
+              sourceUrl = rest.join('\$');
+              configuredThumb = '';
             } else {
-              // 默认按用户指定：标题$封面$地址
-              configuredThumb = a;
-              sourceUrl = b;
+              final a = parts[1].trim();
+              final b = parts[2].trim();
+              // 支持两种格式：标题$封面$地址（用户指定） / 标题$地址$封面（兼容）
+              if (isImg(a) && isUrlLike(b) && !isImg(b)) {
+                configuredThumb = a;
+                sourceUrl = b;
+              } else if (isImg(b) && isUrlLike(a)) {
+                configuredThumb = b;
+                sourceUrl = a;
+              } else {
+                // 默认按用户指定：标题$封面$地址
+                configuredThumb = a;
+                sourceUrl = b;
+              }
             }
           }
           chapters.add(ChapterPreview(
