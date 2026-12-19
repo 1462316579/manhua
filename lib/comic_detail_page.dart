@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'report_bottom_sheet.dart';
 import 'reader_page.dart';
 
 // ============================================================================
@@ -652,18 +653,23 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
 
   Widget _buildBottomActionBar() {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPadding + 10),
-      decoration: const BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1C1E) : Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFF2F2F2), width: 1)),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+        border: Border(top: BorderSide(color: isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F2), width: 1)),
       ),
       child: Row(
         children: [
           Expanded(
             flex: 2,
             child: GestureDetector(
-              onTap: () {},
+              onTap: () {
+                final d = _detail;
+                if (d == null) return;
+                ReportBottomSheet.show(context, targetType: '漫画详情', targetId: d.id);
+              },
               child: const Center(
                 child: Text(
                   '举报',

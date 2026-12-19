@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'report_bottom_sheet.dart';
 
 // ============================================================================
 // 1. 社区数据模型
@@ -409,39 +410,6 @@ class _CommunityPageState extends State<CommunityPage> {
     }
   }
 
-  void _showReportSheet(BuildContext context) {
-    final reasons = ['垃圾广告', '色情低俗', '人身攻击', '政治敏感', '侵权抄袭', '其他'];
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (_) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('选择举报原因', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
-              ...reasons.map((r) => ListTile(
-                    title: Text(r, style: const TextStyle(fontSize: 15)),
-                    onTap: () {
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已提交举报，我们会尽快处理'), duration: Duration(milliseconds: 1200)),
-                      );
-                    },
-                  )),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -652,7 +620,7 @@ class _CommunityPageState extends State<CommunityPage> {
                 ),
               ),
               PostMoreMenuButton(
-                onReport: () => _showReportSheet(context),
+                onReport: () => ReportBottomSheet.show(context, targetType: '社区帖子', targetId: post.id),
               ),
             ],
           ),
