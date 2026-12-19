@@ -1060,6 +1060,44 @@ class _UserHomePageState extends State<UserHomePage> {
   List<Map<String, dynamic>> _myBooklists = [];
   bool _loadingBooklists = false;
   bool _loadedBooklists = false;
+  String _bgImage = '';
+
+  String _resolveUrl(String url) {
+    final u = url.trim();
+    if (u.isEmpty) return '';
+    if (u.startsWith('http://') || u.startsWith('https://')) return u;
+    if (u.startsWith('/')) return '${Uri.parse(ApiConfig.baseUrl).origin}$u';
+    return '${ApiConfig.baseUrl}/$u';
+  }
+
+  Future<void> _loadBgImage() async {
+    String userBg = '';
+    String defaultBg = '';
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/v1/user/info'), headers: {'Authorization': 'Bearer ${ApiConfig.authToken}'})
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final data = (json['data'] ?? {}) as Map;
+        final u = (data['user'] is Map) ? (data['user'] as Map) : data;
+        userBg = (u['user_bg'] ?? u['bg_image'] ?? u['background'] ?? u['user_background'] ?? '').toString().trim();
+      }
+    } catch (_) {}
+    try {
+      final res = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/v1/system/disclaimer'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final data = (json['data'] ?? {}) as Map;
+        defaultBg = (data['bg_image'] ?? data['background'] ?? data['default_bg_image'] ?? '').toString().trim();
+      }
+    } catch (_) {}
+    final picked = userBg.isNotEmpty ? userBg : defaultBg;
+    if (!mounted || picked.isEmpty) return;
+    setState(() => _bgImage = picked);
+  }
 
   Future<void> _loadMyBooklists() async {
     if (_loadingBooklists) return;
@@ -1108,6 +1146,7 @@ class _UserHomePageState extends State<UserHomePage> {
   void initState() {
     super.initState();
     _loadMyBooklists();
+    _loadBgImage();
   }
 
   Future<void> _deleteMoment(UserMomentItem item) async {
@@ -1129,17 +1168,28 @@ class _UserHomePageState extends State<UserHomePage> {
       backgroundColor: const Color(0xFFA6A6A6),
       body: Stack(
         children: [
-          // 顶部灰色背景 + 超大荷包蛋抽象图形
+          // 顶部背景（后端配置背景图优先）
           Container(
             height: 290,
             width: double.infinity,
             color: const Color(0xFFA6A6A6),
-            child: CustomPaint(
-              painter: _BigEggBackgroundPainter(),
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  children: [
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_bgImage.trim().isNotEmpty)
+                  Image.network(
+                    _resolveUrl(_bgImage),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => CustomPaint(painter: _BigEggBackgroundPainter()),
+                  )
+                else
+                  CustomPaint(painter: _BigEggBackgroundPainter()),
+                if (_bgImage.trim().isNotEmpty)
+                  Container(color: Colors.black.withOpacity(0.08)),
+                SafeArea(
+                  bottom: false,
+                  child: Column(
+                    children: [
                     // 返回按钮
                     Align(
                       alignment: Alignment.centerLeft,
@@ -1209,7 +1259,7 @@ class _UserHomePageState extends State<UserHomePage> {
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
           ),
           // 下半部分白色圆角内容区
