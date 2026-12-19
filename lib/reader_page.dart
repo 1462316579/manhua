@@ -133,6 +133,26 @@ class ReaderApiService {
     }
   }
 
+  static Future<void> reportHistory({
+    required String comicId,
+    String chapterId = '',
+  }) async {
+    final token = ApiConfig.authToken;
+    if (token.isEmpty) return;
+    try {
+      final uri = Uri.parse('$baseUrl/v1/user/history');
+      await http.post(uri, headers: {
+        'Authorization': 'Bearer $token',
+      }, body: {
+        'vod_id': comicId,
+        'mid': '12',
+        'episode_index': chapterId,
+        'req_id': '${comicId}_${chapterId}_${DateTime.now().millisecondsSinceEpoch}',
+        'client_ts': DateTime.now().millisecondsSinceEpoch.toString(),
+      }).timeout(_timeout);
+    } catch (_) {}
+  }
+
   static Future<ChapterContentResponse> fetchChapterContent({
     required String comicId,
     required String chapterId,
@@ -355,6 +375,9 @@ class _ReaderPageState extends State<ReaderPage> {
       cover: widget.cover ?? '',
       chapterTitle: ch.title,
     ));
+    // 上报后端历史记录（Redis/后端存储）
+    // ignore: discarded_futures
+    ReaderApiService.reportHistory(comicId: widget.comicId, chapterId: ch.title);
 
     // 预加载当前章节前几张 + 下一章
     WidgetsBinding.instance.addPostFrameCallback((_) {
