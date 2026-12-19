@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 import 'report_bottom_sheet.dart';
 import 'post_detail_page.dart';
+import 'select_comic_page.dart';
 
 // ============================================================================
 // 1. 社区数据模型
@@ -207,18 +208,27 @@ class CommunityApiService {
   static Future<(bool, String)> createPost({
     required String channel,
     required String content,
+    List<Map<String, String>>? comics,
   }) async {
     try {
       final type = _mapChannelToType(channel);
       final uri = Uri.parse('$baseUrl/v1/community/create');
+      final body = <String, String>{
+        'post_type': type.isEmpty ? 'daily' : type,
+        'post_content': content,
+        'content': content,
+      };
+      if (comics != null && comics.isNotEmpty) {
+        body['manga_ids'] = comics.map((e) => e['id'] ?? '').where((e) => e.isNotEmpty).join(',');
+        body['comic_ids'] = body['manga_ids']!;
+        body['attachment_type'] = 'comic';
+        // 兼容后端：传漫画标题/信息
+        body['comic_title'] = comics.length == 1 ? (comics.first['title'] ?? '') : '已选${comics.length}部漫画';
+      }
       final res = await http.post(
         uri,
         headers: _authHeaders(),
-        body: {
-          'post_type': type.isEmpty ? 'daily' : type,
-          'post_content': content,
-          'content': content,
-        },
+        body: body,
       ).timeout(_timeout);
       final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
       final ok = (json['code'] ?? 0) == 1;
@@ -895,6 +905,7 @@ class _PublishPostPageState extends State<PublishPostPage> {
   final TextEditingController _contentCtrl = TextEditingController();
   late String _channel;
   bool _submitting = false;
+  List<SimpleComic> _selectedComics = [];
 
   final List<String> _channels = ['日常', '分享', '求书'];
 
@@ -910,6 +921,16 @@ class _PublishPostPageState extends State<PublishPostPage> {
     super.dispose();
   }
 
+  Future<void> _pickComic() async {
+    final selected = await Navigator.push<List<SimpleComic>>(
+      context,
+      MaterialPageRoute(builder: (_) => SelectComicPage(initialSelected: _selectedComics, maxSelectCount: 10)),
+    );
+    if (selected != null && mounted) {
+      setState(() => _selectedComics = selected);
+    }
+  }
+
   Future<void> _submit() async {
     final content = _contentCtrl.text.trim();
     if (content.isEmpty) {
@@ -917,58 +938,29 @@ class _PublishPostPageState extends State<PublishPostPage> {
       return;
     }
     setState(() => _submitting = true);
-    final (ok, msg) = await CommunityApiService.createPost(channel: _channel, content: content);
+    final comics = _selectedComics.map((c) => {'id': c.id, 'title': c.title}).toList();
+    final (ok, msg) = await CommunityApiService.createPost(channel: _channel, content: content, comics: comics);
     if (!mounted) return;
     setState(() => _submitting = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     if (ok) Navigator.pop(context, true);
   }
 
-  void _showReportSheet(BuildContext context) {
-    final reasons = ['垃圾广告', '色情低俗', '人身攻击', '政治敏感', '侵权抄袭', '其他'];
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (_) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('选择举报原因', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
-              ...reasons.map((r) => ListTile(
-                    title: Text(r, style: const TextStyle(fontSize: 15)),
-                    onTap: () {
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已提交举报，我们会尽快处理'), duration: Duration(milliseconds: 1200)),
-                      );
-                    },
-                  )),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF111111) : Colors.white;
+    final textColor = isDark ? const Color(0xFFF2F2F7) : const Color(0xFF222222);
     return Scaffold(
-      backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
+      backgroundColor: bg,
       appBar: AppBar(
-        backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
+        backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.close, color: Color(0xFF222222)),
+          icon: Icon(Icons.close, color: textColor),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('发布帖子', style: TextStyle(color: Color(0xFF222222), fontSize: 17, fontWeight: FontWeight.w700)),
+        title: Text('发布帖子', style: TextStyle(color: textColor, fontSize: 17, fontWeight: FontWeight.w700)),
         centerTitle: true,
         actions: [
           Padding(
@@ -1003,11 +995,11 @@ class _PublishPostPageState extends State<PublishPostPage> {
                   selectedColor: const Color(0xFFFFF3C4),
                   onSelected: (_) => setState(() => _channel = c),
                   labelStyle: TextStyle(
-                    color: selected ? const Color(0xFFD4A024) : const Color(0xFF666666),
+                    color: selected ? const Color(0xFFD4A024) : (isDark ? const Color(0xFFBBBBBB) : const Color(0xFF666666)),
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
                   side: BorderSide(color: selected ? const Color(0xFFF0D078) : const Color(0xFFE5E5E5)),
-                  backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111111) : Colors.white,
+                  backgroundColor: bg,
                 );
               }).toList(),
             ),
@@ -1018,10 +1010,42 @@ class _PublishPostPageState extends State<PublishPostPage> {
                 maxLines: null,
                 expands: true,
                 textAlignVertical: TextAlignVertical.top,
-                decoration: const InputDecoration(
+                style: TextStyle(color: textColor),
+                decoration: InputDecoration(
                   hintText: '分享你的想法、求书或日常...',
-                  hintStyle: TextStyle(color: Color(0xFFBBBBBB)),
+                  hintStyle: TextStyle(color: isDark ? const Color(0xFF777777) : const Color(0xFFBBBBBB)),
                   border: InputBorder.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            GestureDetector(
+              onTap: _pickComic,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF7F7F7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.menu_book_outlined, color: isDark ? const Color(0xFFBBBBBB) : const Color(0xFF666666)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _selectedComics.isEmpty
+                            ? '关联漫画（可选，最多10部）'
+                            : '已选 ${_selectedComics.length} 部漫画：${_selectedComics.map((e) => e.title).take(2).join('、')}${_selectedComics.length > 2 ? '...' : ''}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: _selectedComics.isEmpty ? (isDark ? const Color(0xFF888888) : const Color(0xFF888888)) : textColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: isDark ? const Color(0xFF888888) : const Color(0xFF999999)),
+                  ],
                 ),
               ),
             ),
