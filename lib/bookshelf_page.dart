@@ -418,9 +418,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
           Center(
             child: Text(
               _mainTabIndex == 1 ? '暂无历史记录' : '暂无收藏漫画',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15.5,
-                color: Color(0xFF777777),
+                color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF8E8E93) : const Color(0xFF777777),
                 fontWeight: FontWeight.w500,
               ),
             ),
