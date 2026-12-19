@@ -1115,32 +1115,6 @@ class _CategoryPageState extends State<CategoryPage> {
             const SizedBox(height: 8),
             const CustomSearchBar(),
             const SizedBox(height: 10),
-            if (_metaLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: CircularProgressIndicator(color: Color(0xFFF5C644)),
-              )
-            else if (_meta != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Column(
-                  children: [
-                    _buildGenreGrid(_meta!.genres),
-                    const SizedBox(height: 6),
-                    _buildFilterRow(_meta!.regions, _selectedRegion, (val) {
-                      setState(() => _selectedRegion = val);
-                      _refreshComics();
-                    }),
-                    const SizedBox(height: 10),
-                    _buildFilterRow(_meta!.statuses, _selectedStatus, (val) {
-                      setState(() => _selectedStatus = val);
-                      _refreshComics();
-                    }),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 6),
-            Divider(height: 1, color: Colors.grey.withOpacity(0.15)),
             Expanded(child: _buildComicContent()),
           ],
         ),
@@ -1149,79 +1123,127 @@ class _CategoryPageState extends State<CategoryPage> {
   }
 
   Widget _buildComicContent() {
-    if (_listLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)));
-    }
-    if (_errorMsg != null) {
-      return Center(
-        child: GestureDetector(
-          onTap: _refreshComics,
-          child: Text(_errorMsg!, style: const TextStyle(color: Color(0xFF888888))),
-        ),
+    Widget buildFilterHeader() {
+      return Column(
+        children: [
+          if (_metaLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: CircularProgressIndicator(color: Color(0xFFF5C644)),
+            )
+          else if (_meta != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Column(
+                children: [
+                  _buildGenreGrid(_meta!.genres),
+                  const SizedBox(height: 6),
+                  _buildFilterRow(_meta!.regions, _selectedRegion, (val) {
+                    setState(() => _selectedRegion = val);
+                    _refreshComics();
+                  }),
+                  const SizedBox(height: 10),
+                  _buildFilterRow(_meta!.statuses, _selectedStatus, (val) {
+                    setState(() => _selectedStatus = val);
+                    _refreshComics();
+                  }),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+          Divider(height: 1, color: Colors.grey.withOpacity(0.15)),
+        ],
       );
-    }
-    if (_comics.isEmpty) {
-      return const Center(child: Text('暂无符合条件的漫画', style: TextStyle(color: Color(0xFF888888))));
     }
 
     return RefreshIndicator(
       onRefresh: _refreshComics,
-      child: GridView.builder(
+      child: CustomScrollView(
         controller: _scrollController,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 14,
-          childAspectRatio: 0.56,
-        ),
-        itemCount: _comics.length + (_loadingMore ? 3 : 0),
-        itemBuilder: (context, index) {
-          if (index >= _comics.length) {
-            return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFF5C644)));
-          }
-          final item = _comics[index];
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
-              );
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      item.cover,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      errorBuilder: (_, __, ___) => Container(color: const Color(0xFFF0F0F0)),
-                    ),
-                  ),
+        slivers: [
+          SliverToBoxAdapter(child: buildFilterHeader()),
+          if (_listLoading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator(color: Color(0xFFF5C644))),
+            )
+          else if (_errorMsg != null)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: GestureDetector(
+                  onTap: _refreshComics,
+                  child: Text(_errorMsg!, style: const TextStyle(color: Color(0xFF888888))),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+              ),
+            )
+          else if (_comics.isEmpty)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('暂无符合条件的漫画', style: TextStyle(color: Color(0xFF888888)))),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 14,
+                  childAspectRatio: 0.56,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  item.episode ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    if (index >= _comics.length) {
+                      return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFF5C644)));
+                    }
+                    final item = _comics[index];
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title)),
+                        );
+                      },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                item.cover,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                errorBuilder: (_, __, ___) => Container(color: const Color(0xFFF0F0F0)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            item.episode ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  childCount: _comics.length + (_loadingMore ? 3 : 0),
                 ),
-              ],
+              ),
             ),
-          );
-        },
+        ],
       ),
     );
   }
