@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'comic_detail_page.dart';
+import 'login_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -187,15 +188,62 @@ class _BookshelfPageState extends State<BookshelfPage> {
   int _selectedSortIndex = 0;
 
   List<BookshelfComic> _comics = [];
-  bool _loading = true;
+  bool _loading = false;
+
+  bool get _isLoggedIn => ApiConfig.authToken.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    _loadCurrentTab();
+    if (_isLoggedIn) _loadCurrentTab();
+  }
+
+  Future<void> _goToLogin() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+    );
+    if (result == true && mounted) {
+      setState(() {});
+      _loadCurrentTab();
+    }
+  }
+
+  List<BookshelfComic> _applySort(List<BookshelfComic> list) {
+    final sorted = List<BookshelfComic>.from(list);
+    int collectTs(BookshelfComic c) {
+      // dateText may be timestamp string or date; try parse
+      final t = int.tryParse(c.dateText) ?? 0;
+      if (t > 0) return t;
+      final dt = DateTime.tryParse(c.dateText);
+      return dt?.millisecondsSinceEpoch ?? c.collectTime;
+    }
+    int updateTs(BookshelfComic c) {
+      final dt = DateTime.tryParse(c.dateText);
+      return dt?.millisecondsSinceEpoch ?? collectTs(c);
+    }
+
+    if (_selectedSortIndex == 1) {
+      // 最新收藏
+      sorted.sort((a, b) => collectTs(b).compareTo(collectTs(a)));
+    } else if (_selectedSortIndex == 2) {
+      // 最早收藏
+      sorted.sort((a, b) => collectTs(a).compareTo(collectTs(b)));
+    } else {
+      // 最近更新（按更新时间/日期倒序）
+      sorted.sort((a, b) => updateTs(b).compareTo(updateTs(a)));
+    }
+    return sorted;
   }
 
   Future<void> _loadCurrentTab() async {
+    if (!_isLoggedIn) {
+      setState(() {
+        _comics = [];
+        _loading = false;
+      });
+      return;
+    }
     setState(() => _loading = true);
     try {
       BookshelfListResponse res;
@@ -207,39 +255,44 @@ class _BookshelfPageState extends State<BookshelfPage> {
         res = await BookshelfApiService.fetchHistory();
       }
       if (!mounted) return;
+      final list = _mainTabIndex == 0 ? _applySort(res.list) : res.list;
       setState(() {
-        _comics = res.list;
+        _comics = list;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _comics = [];
+        _loading = false;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF111111) : Colors.white;
     return Container(
-      color: Colors.white,
+      color: bg,
       child: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 10),
-            // 顶部主 Tab + 编辑图标
             _buildTopHeader(),
             const SizedBox(height: 16),
-            // 二级排序栏（仅“收藏”显示）
-            if (_mainTabIndex == 0) _buildSortBar(),
-            // 内容区
+            if (_isLoggedIn && _mainTabIndex == 0) _buildSortBar(),
             Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)))
-                  : RefreshIndicator(
-                      onRefresh: _loadCurrentTab,
-                      child: _buildBody(),
-                    ),
+              child: !_isLoggedIn
+                  ? _buildGuestLoginPrompt()
+                  : (_loading
+                      ? const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)))
+                      : RefreshIndicator(
+                          onRefresh: _loadCurrentTab,
+                          child: _buildBody(),
+                        )),
             ),
           ],
         ),
@@ -249,6 +302,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
 
   // 顶部：收藏 / 历史记录 + 编辑按钮
   Widget _buildTopHeader() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
@@ -259,15 +313,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
           const Spacer(),
           GestureDetector(
             onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('进入批量编辑模式'), duration: Duration(milliseconds: 800)),
-              );
+              if (!_isLoggedIn) _goToLogin();
             },
-            child: const Icon(
-              Icons.edit_square,
-              color: Color(0xFF999999),
-              size: 22,
-            ),
+            child: Icon(Icons.edit_square, color: isDark ? const Color(0xFF8E8E93) : const Color(0xFF999999), size: 22),
           ),
         ],
       ),
@@ -276,19 +324,26 @@ class _BookshelfPageState extends State<BookshelfPage> {
 
   Widget _buildMainTabItem(String title, int index) {
     final isSelected = _mainTabIndex == index;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedColor = isDark ? const Color(0xFFF2F2F7) : const Color(0xFF222222);
+    final unselectedColor = isDark ? const Color(0xFF8E8E93) : const Color(0xFF999999);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (_mainTabIndex == index) return;
         setState(() => _mainTabIndex = index);
-        _loadCurrentTab();
+        if (_isLoggedIn) {
+          _loadCurrentTab();
+        } else {
+          setState(() => _comics = []);
+        }
       },
       child: Text(
         title,
         style: TextStyle(
           fontSize: isSelected ? 21 : 18,
           fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-          color: isSelected ? const Color(0xFF222222) : const Color(0xFF999999),
+          color: isSelected ? selectedColor : unselectedColor,
         ),
       ),
     );
@@ -296,6 +351,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
 
   // 二级排序胶囊栏
   Widget _buildSortBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
       child: Row(
@@ -311,7 +367,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
               margin: const EdgeInsets.only(right: 10),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFF6F6F6) : Colors.transparent,
+                color: isSelected ? (isDark ? const Color(0xFF2A2A2C) : const Color(0xFFF6F6F6)) : Colors.transparent,
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Text(
@@ -319,12 +375,35 @@ class _BookshelfPageState extends State<BookshelfPage> {
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected ? const Color(0xFF222222) : const Color(0xFF777777),
+                  color: isSelected
+                      ? (isDark ? const Color(0xFFF2F2F7) : const Color(0xFF222222))
+                      : (isDark ? const Color(0xFF8E8E93) : const Color(0xFF777777)),
                 ),
               ),
             ),
           );
         }),
+      ),
+    );
+  }
+
+  // 未登录提示
+  Widget _buildGuestLoginPrompt() {
+    return Center(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _goToLogin,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 11),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5C644),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: const Text(
+            '请先登录',
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Color(0xFF222222)),
+          ),
+        ),
       ),
     );
   }
