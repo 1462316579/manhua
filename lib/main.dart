@@ -243,6 +243,7 @@ class ApiService {
         if (bannerList.isNotEmpty) {
           final b = bannerList.first;
           banner = BannerData(
+            id: b.id,
             title: b.episode ?? '',
             subTitle: b.title,
             imageUrl: b.cover,
