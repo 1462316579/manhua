@@ -392,8 +392,14 @@ class _MinePageState extends State<MinePage> {
                     },
                     child: Row(
                       children: [
-                        _buildAvatar(size: 64, avatarUrl: (profile?.avatar ?? '').isNotEmpty ? profile!.avatar : _defaultAvatar),
-                        const SizedBox(width: 14),
+                        ...(() {
+                          final avatarUrl = (profile?.avatar ?? '').isNotEmpty ? profile!.avatar : _defaultAvatar;
+                          final avatar = _buildAvatar(size: 64, avatarUrl: avatarUrl);
+                          if (avatar is SizedBox && (avatar.width == 0.0 || avatar.width == null) && avatar.child == null) {
+                            return <Widget>[];
+                          }
+                          return <Widget>[avatar, const SizedBox(width: 14)];
+                        })(),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,31 +519,32 @@ class _MinePageState extends State<MinePage> {
 
   Widget _buildAvatar({required double size, required String avatarUrl}) {
     final url = avatarUrl.trim();
-    if (url.isNotEmpty) {
-      final resolved = url.startsWith('http://') || url.startsWith('https://')
-          ? url
-          : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          shape: BoxShape.circle,
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
-        ),
-        child: ClipOval(
-          child: Image.network(
-            resolved,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            gaplessPlayback: true, // helps gif continuity
-            errorBuilder: (_, __, ___) => CustomPaint(painter: _CartoonFacePainter()),
-          ),
-        ),
-      );
+    if (url.isEmpty) {
+      // 后端头像为空则不显示
+      return const SizedBox.shrink();
     }
-    return _CartoonAvatar(size: size);
+    final resolved = url.startsWith('http://') || url.startsWith('https://')
+        ? url
+        : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+      ),
+      child: ClipOval(
+        child: Image.network(
+          resolved,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true, // helps gif continuity
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+      ),
+    );
   }
 
   Widget _buildDivider(Color color) {
@@ -981,8 +988,28 @@ class _UserHomePageState extends State<UserHomePage> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const _CartoonAvatar(size: 64),
-                    const SizedBox(height: 10),
+                    if (widget.profile.avatar.trim().isNotEmpty) ...[
+                      () {
+                        final url = widget.profile.avatar.trim();
+                        final resolved = url.startsWith('http://') || url.startsWith('https://')
+                            ? url
+                            : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
+                        return Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+                          ),
+                          child: ClipOval(
+                            child: Image.network(resolved, width: 64, height: 64, fit: BoxFit.cover, gaplessPlayback: true,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                          ),
+                        );
+                      }(),
+                      const SizedBox(height: 10),
+                    ],
                     Text(
                       widget.profile.nickname,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),

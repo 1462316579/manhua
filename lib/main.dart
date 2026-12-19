@@ -99,17 +99,19 @@ class ComicItem {
 }
 
 class BannerData {
+  final String id;
   final String title;
   final String subTitle;
   final String imageUrl;
 
-  BannerData({required this.title, required this.subTitle, required this.imageUrl});
+  BannerData({required this.id, required this.title, required this.subTitle, required this.imageUrl});
 
   factory BannerData.fromJson(Map<String, dynamic> json) {
     return BannerData(
-      title: json['title'] ?? '',
-      subTitle: json['subTitle'] ?? '',
-      imageUrl: json['imageUrl'] ?? '',
+      id: (json['id'] ?? json['manga_id'] ?? json['vod_id'] ?? '').toString(),
+      title: (json['title'] ?? json['manga_name'] ?? json['vod_name'] ?? '').toString(),
+      subTitle: (json['subTitle'] ?? json['subtitle'] ?? json['manga_remarks'] ?? json['vod_remarks'] ?? '').toString(),
+      imageUrl: (json['imageUrl'] ?? json['cover'] ?? json['manga_pic'] ?? json['vod_pic'] ?? '').toString(),
     );
   }
 }
@@ -383,10 +385,10 @@ class ApiService {
         'page': page.toString(),
         'limit': pageSize.toString(),
       };
-      if (typeId.isNotEmpty) query['type'] = typeId;
-      // region/status 暂无直接字段映射，作为关键词兜底（可按后端实际字段调整）
-      if (region != '全部') query['wd'] = region;
-      if (status != '全部' && !query.containsKey('wd')) query['wd'] = status;
+      if (typeId.isNotEmpty) query['type_id'] = typeId;
+      // 地区映射到后端 area 字段（兼容后端忽略未知参数）
+      if (region != '全部') query['area'] = region;
+      // 状态字段后端暂无统一筛选参数，不作为 wd 关键词误筛
 
       final res = await http.get(_uri('/manga/get_list', query)).timeout(_timeout);
       if (res.statusCode == 200) {
@@ -419,6 +421,7 @@ class ApiService {
     return HomeData(
       tabs: ['推荐', '冒险', '恋爱', '玄幻', '修真', '搞笑', '科幻'],
       banner: BannerData(
+        id: '1',
         title: '这是打倒魔王之后的故事——',
         subTitle: '葬送的芙莉莲',
         imageUrl: 'https://picsum.photos/seed/frieren/800/400',
@@ -768,40 +771,51 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildBanner(BannerData banner) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      height: 195,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        image: DecorationImage(image: NetworkImage(banner.imageUrl), fit: BoxFit.cover),
-      ),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (banner.id.isNotEmpty) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => ComicDetailPage(comicId: banner.id)));
+        }
+      },
       child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        height: 195,
+        width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
-          gradient: LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.center,
-            colors: [Colors.black.withOpacity(0.45), Colors.transparent],
-          ),
+          color: const Color(0xFFEAEAEA),
+          image: banner.imageUrl.isNotEmpty
+              ? DecorationImage(image: NetworkImage(banner.imageUrl), fit: BoxFit.cover)
+              : null,
         ),
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.bottomLeft,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Text(
-                banner.title,
-                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.center,
+              colors: [Colors.black.withOpacity(0.45), Colors.transparent],
+            ),
+          ),
+          padding: const EdgeInsets.all(12),
+          alignment: Alignment.bottomLeft,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Text(
+                  banner.title,
+                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                ),
               ),
-            ),
-            Text(
-              banner.subTitle,
-              style: const TextStyle(color: Color(0xFFA8F0E0), fontSize: 22, fontWeight: FontWeight.w900),
-            ),
-          ],
+              Text(
+                banner.subTitle,
+                style: const TextStyle(color: Color(0xFFA8F0E0), fontSize: 22, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
         ),
       ),
     );
