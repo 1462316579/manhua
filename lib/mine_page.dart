@@ -10,6 +10,7 @@ import 'theme_controller.dart';
 import 'login_page.dart';
 import 'center_toast.dart';
 import 'feedback_page.dart';
+import 'personal_info_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -1008,19 +1009,35 @@ class _UserHomePageState extends State<UserHomePage> {
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.35),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.edit, size: 14, color: Colors.white),
-                          SizedBox(width: 4),
-                          Text('编辑个人信息', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                        ],
+                    GestureDetector(
+                      onTap: () async {
+                        final changed = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PersonalInfoPage(
+                              nickname: widget.profile.nickname,
+                              avatar: widget.profile.avatar,
+                            ),
+                          ),
+                        );
+                        if (changed == true && mounted) {
+                          Navigator.pop(context, true);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.35),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.edit, size: 14, color: Colors.white),
+                            SizedBox(width: 4),
+                            Text('编辑个人信息', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
                       ),
                     ),
                   ],
