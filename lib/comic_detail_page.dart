@@ -129,7 +129,18 @@ class ComicDetailApiService {
         if (src is! Map) continue;
         final url = (src['url'] ?? '').toString();
         if (url.isEmpty) continue;
-        final segs = url.split('#').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        // 旧版章节分隔是换行；# 可能用于 标题#封面$地址
+        List<String> segs = url.split(RegExp(r'[\r\n]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        if (segs.length <= 1) {
+          // 兼容旧格式用 # 分隔多章：第1话$url#第2话$url
+          final byHash = url.split('#').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+          // 但不要把 "标题#封面$地址" 误拆
+          if (byHash.length > 1 && !RegExp(r'^[^#\$]+#.+\$').hasMatch(url.trim())) {
+            segs = byHash;
+          } else {
+            segs = url.split(RegExp(r'[\r\n]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+          }
+        };
         bool isImg(String v) {
           final ls = v.toLowerCase();
           return ls.contains('.jpg') || ls.contains('.jpeg') || ls.contains('.png') || ls.contains('.webp') || ls.contains('.gif');
@@ -138,6 +149,23 @@ class ComicDetailApiService {
         for (int i = 0; i < segs.length; i++) {
           final s = segs[i];
           final parts = s.split('\$');
+          // 格式：章节名#封面图$章节地址（同一段内，旧版换行分章）
+          if (parts.length == 2 && parts[0].contains('#')) {
+            final left = parts[0];
+            final hashIdx = left.indexOf('#');
+            final title = left.substring(0, hashIdx).trim();
+            final configuredThumb = left.substring(hashIdx + 1).trim();
+            final sourceUrl = parts[1].trim();
+            if (title.isNotEmpty) {
+              chapters.add(ChapterPreview(
+                id: sourceUrl.isNotEmpty ? sourceUrl : title,
+                title: title,
+                thumb: configuredThumb.isNotEmpty ? configuredThumb : cover,
+                sourceUrl: sourceUrl,
+              ));
+            }
+            continue;
+          }
           // 格式：标题#封面$地址  （分割后变成 ["标题", "封面$地址"]）
           if (parts.length == 1 && !isImg(s) && i + 1 < segs.length && segs[i + 1].contains('\$')) {
             final next = segs[i + 1];
