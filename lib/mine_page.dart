@@ -520,8 +520,7 @@ class _MinePageState extends State<MinePage> {
   Widget _buildAvatar({required double size, required String avatarUrl}) {
     final url = avatarUrl.trim();
     if (url.isEmpty) {
-      // 后端头像为空则不显示
-      return const SizedBox.shrink();
+      return _CartoonAvatar(size: size);
     }
     final resolved = url.startsWith('http://') || url.startsWith('https://')
         ? url
@@ -541,7 +540,7 @@ class _MinePageState extends State<MinePage> {
           height: size,
           fit: BoxFit.cover,
           gaplessPlayback: true, // helps gif continuity
-          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+          errorBuilder: (_, __, ___) => _CartoonAvatar(size: size),
         ),
       ),
     );

@@ -434,7 +434,7 @@ class ApiService {
           if (region != '全部') {
             final area = (m['manga_area'] ?? m['area'] ?? '').toString();
             final parts = area.split(RegExp(r'[,，/| ]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
-            if (!parts.contains(region)) return false;
+            if (parts.isNotEmpty && !parts.contains(region)) return false;
           }
           if (status != '全部') {
             final remarks = (m['manga_remarks'] ?? '').toString();
@@ -503,9 +503,8 @@ class ApiService {
                 final isEnd = remarks.contains('完结') || remarks.contains('全') || serial == '0' || st == '0';
                 if (status == '连载中' || status == '连载') { if (!isSerial) return false; }
                 else if (status == '已完结' || status == '完结') { if (!isEnd) return false; }
-              } else {
-                return false;
               }
+              // 字段缺失时不强行过滤，避免误判为空
             }
             return true;
           }
@@ -1597,34 +1596,37 @@ class _CategoryPageState extends State<CategoryPage> {
   }
 
   Widget _buildFilterRow(List<String> items, String selected, Function(String) onSelect) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: items.map((label) {
-        final isSelected = selected == label;
-        return GestureDetector(
-          onTap: () => onSelect(label),
-          child: Container(
-            width: 60,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: isSelected
-                ? BoxDecoration(
-                    color: const Color(0xFFFFF8E1),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFF0D078), width: 1),
-                  )
-                : null,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? const Color(0xFFD4A024) : const Color(0xFF222222),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: items.map((label) {
+          final isSelected = selected == label;
+          return GestureDetector(
+            onTap: () => onSelect(label),
+            child: Container(
+              margin: const EdgeInsets.only(right: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              height: 28,
+              alignment: Alignment.center,
+              decoration: isSelected
+                  ? BoxDecoration(
+                      color: const Color(0xFFFFF8E1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFF0D078), width: 1),
+                    )
+                  : null,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: isSelected ? const Color(0xFFD4A024) : const Color(0xFF222222),
+                ),
               ),
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 }
