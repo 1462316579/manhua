@@ -130,12 +130,42 @@ class ComicDetailApiService {
         final url = (src['url'] ?? '').toString();
         if (url.isEmpty) continue;
         for (final seg in url.split('#')) {
-          final parts = seg.split('\$');
+          final s = seg.trim();
+          if (s.isEmpty) continue;
+          final parts = s.split('\$');
+          // 支持“封面使用#区分”：如果该段本身是图片URL且前一章无独立封面，则作为前一章封面
+          bool isImg(String v) {
+            final ls = v.toLowerCase();
+            return ls.contains('.jpg') || ls.contains('.jpeg') || ls.contains('.png') || ls.contains('.webp') || ls.contains('.gif');
+          }
+          bool isUrlLike(String v) => v.startsWith('http://') || v.startsWith('https://') || v.contains('/');
+          if (parts.length == 1 && chapters.isNotEmpty && isImg(s) && isUrlLike(s)) {
+            final prev = chapters.last;
+            if (prev.thumb == cover) {
+              chapters[chapters.length - 1] = ChapterPreview(id: prev.id, title: prev.title, thumb: s, sourceUrl: prev.sourceUrl);
+            }
+            continue;
+          }
           if (parts.isEmpty) continue;
           final t = parts[0].trim();
           if (t.isEmpty) continue;
-          final sourceUrl = parts.length > 1 ? parts[1].trim() : '';
-          final configuredThumb = parts.length > 2 ? parts[2].trim() : '';
+          String sourceUrl = parts.length > 1 ? parts[1].trim() : '';
+          String configuredThumb = parts.length > 2 ? parts[2].trim() : '';
+          if (parts.length > 2) {
+            final a = sourceUrl;
+            final b = configuredThumb;
+            // 支持两种格式：标题$封面$地址（用户指定） / 标题$地址$封面（兼容）
+            if (isImg(a) && isUrlLike(b)) {
+              configuredThumb = a;
+              sourceUrl = b;
+            } else if (isImg(b) && isUrlLike(a)) {
+              // already name$url$thumb
+            } else {
+              // 默认按用户指定：标题$封面$地址
+              configuredThumb = a;
+              sourceUrl = b;
+            }
+          }
           chapters.add(ChapterPreview(
             id: sourceUrl.isNotEmpty ? sourceUrl : t,
             title: t,
