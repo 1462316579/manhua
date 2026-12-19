@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
-import 'reader_page.dart';
+import 'comic_detail_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -372,7 +372,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
+          MaterialPageRoute(builder: (_) => ComicDetailPage(comicId: item.id)),
         );
       },
       child: Column(

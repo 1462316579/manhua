@@ -1,0 +1,734 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import 'api_config.dart';
+import 'reader_page.dart';
+
+// ============================================================================
+// 1. 数据模型
+// ============================================================================
+
+class ChapterPreview {
+  final String id;
+  final String title;
+  final String thumb;
+
+  ChapterPreview({required this.id, required this.title, required this.thumb});
+
+  factory ChapterPreview.fromJson(Map<String, dynamic> json) {
+    return ChapterPreview(
+      id: json['id']?.toString() ?? '',
+      title: json['title'] ?? '',
+      thumb: json['thumb'] ?? '',
+    );
+  }
+}
+
+class RecommendComic {
+  final String id;
+  final String title;
+  final String author;
+  final String cover;
+
+  RecommendComic({required this.id, required this.title, required this.author, required this.cover});
+
+  factory RecommendComic.fromJson(Map<String, dynamic> json) {
+    return RecommendComic(
+      id: (json['id'] ?? json['manga_id'] ?? '').toString(),
+      title: (json['title'] ?? json['manga_name'] ?? '').toString(),
+      author: (json['author'] ?? json['manga_author'] ?? '').toString(),
+      cover: (json['cover'] ?? json['manga_pic'] ?? '').toString(),
+    );
+  }
+}
+
+class ComicDetailData {
+  final String id;
+  final String title;
+  final String bannerUrl;
+  final String popularityText;
+  final String scoreText;
+  final String statusText;
+  bool isCollected;
+  final String regionTag;
+  final String author;
+  final List<String> tags;
+  final String description;
+  final List<String> chapterGroups;
+  final List<ChapterPreview> chapters;
+  final List<RecommendComic> recommendations;
+
+  ComicDetailData({
+    required this.id,
+    required this.title,
+    required this.bannerUrl,
+    required this.popularityText,
+    required this.scoreText,
+    required this.statusText,
+    required this.isCollected,
+    required this.regionTag,
+    required this.author,
+    required this.tags,
+    required this.description,
+    required this.chapterGroups,
+    required this.chapters,
+    required this.recommendations,
+  });
+}
+
+// ============================================================================
+// 2. 详情 API 服务
+// ============================================================================
+
+class ComicDetailApiService {
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const bool enableMockFallback = ApiConfig.enableMockFallback;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
+
+  static Map<String, String> _authHeaders() {
+    final token = ApiConfig.authToken;
+    if (token.isEmpty) return {};
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  static String _formatHits(dynamic hits) {
+    final n = int.tryParse('${hits ?? 0}') ?? 0;
+    if (n >= 10000) return '${(n / 10000).toStringAsFixed(1)}万人气值';
+    return '$n人气值';
+  }
+
+  static Future<ComicDetailData> fetchDetail(String comicId) async {
+    try {
+      final results = await Future.wait([
+        http.get(Uri.parse('$baseUrl/manga/get_detail').replace(queryParameters: {'id': comicId})).timeout(_timeout),
+        http.get(Uri.parse('$baseUrl/manga/get_hot')).timeout(_timeout),
+      ]);
+
+      final detailRes = results[0];
+      final hotRes = results[1];
+      if (detailRes.statusCode != 200) throw Exception('HTTP ${detailRes.statusCode}');
+      final json = jsonDecode(utf8.decode(detailRes.bodyBytes)) as Map<String, dynamic>;
+      if ((json['code'] ?? 0) != 1) throw Exception(json['msg'] ?? 'error');
+      final data = Map<String, dynamic>.from((json['data'] ?? {}) as Map);
+
+      final title = (data['manga_name'] ?? '').toString();
+      final cover = (data['manga_pic'] ?? '').toString();
+      final author = (data['manga_author'] ?? '').toString();
+      final area = (data['manga_area'] ?? '').toString();
+      final status = ((data['manga_status'] ?? '').toString() == '1' || (data['manga_remarks'] ?? '').toString().contains('连载')) ? '连载' : '完结';
+      final score = (data['manga_score'] ?? '').toString();
+      final hits = data['manga_hits'];
+      final desc = (data['manga_content'] ?? data['manga_blurb'] ?? '').toString().replaceAll(RegExp(r'<[^>]+>'), '').trim();
+
+      final classStr = (data['manga_class'] ?? '').toString();
+      final tags = classStr
+          .split(RegExp(r'[,，/| ]+'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+
+      // 章节预览（从 chapter_list/url 解析）
+      final chapters = <ChapterPreview>[];
+      final chapterListRaw = (data['manga_chapter_list'] as List? ?? []);
+      for (final src in chapterListRaw) {
+        if (src is! Map) continue;
+        final url = (src['url'] ?? '').toString();
+        if (url.isEmpty) continue;
+        for (final seg in url.split('#')) {
+          final parts = seg.split('\$');
+          if (parts.isEmpty) continue;
+          final t = parts[0].trim();
+          if (t.isEmpty) continue;
+          chapters.add(ChapterPreview(id: t, title: t, thumb: cover));
+          if (chapters.length >= 12) break;
+        }
+        if (chapters.isNotEmpty) break;
+      }
+
+      // 猜你喜欢
+      final recs = <RecommendComic>[];
+      if (hotRes.statusCode == 200) {
+        final hotJson = jsonDecode(utf8.decode(hotRes.bodyBytes)) as Map<String, dynamic>;
+        for (final item in (hotJson['list'] as List? ?? [])) {
+          if (item is! Map) continue;
+          final id = (item['manga_id'] ?? '').toString();
+          if (id == comicId) continue;
+          recs.add(RecommendComic.fromJson(Map<String, dynamic>.from(item)));
+          if (recs.length >= 6) break;
+        }
+      }
+
+      return ComicDetailData(
+        id: comicId,
+        title: title.isNotEmpty ? title : '漫画详情',
+        bannerUrl: cover,
+        popularityText: _formatHits(hits),
+        scoreText: score.isNotEmpty ? '$score评分' : '0评分',
+        statusText: status,
+        isCollected: false,
+        regionTag: area.isNotEmpty ? area : '漫画',
+        author: author.isNotEmpty ? author : '未知作者',
+        tags: tags,
+        description: desc.isNotEmpty ? desc : '暂无简介',
+        chapterGroups: const ['单话'],
+        chapters: chapters,
+        recommendations: recs,
+      );
+    } catch (e) {
+      if (enableMockFallback) {
+        await Future.delayed(const Duration(milliseconds: 220));
+        return _mockDetail(comicId);
+      }
+      rethrow;
+    }
+  }
+
+  static Future<bool> toggleCollect(String comicId, bool currentState) async {
+    try {
+      final uri = Uri.parse('$baseUrl/v1/user/favorites');
+      final res = await http.post(uri, headers: _authHeaders(), body: {
+        'vod_id': comicId,
+        'mid': '12',
+      }).timeout(_timeout);
+      if (res.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        return (json['code'] ?? 0) == 1;
+      }
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static ComicDetailData _mockDetail(String comicId) {
+    return ComicDetailData(
+      id: comicId,
+      title: '葬送者芙莉莲',
+      bannerUrl: 'https://picsum.photos/seed/frieren_banner/800/600',
+      popularityText: '1049310人气值',
+      scoreText: '9.5评分',
+      statusText: '连载',
+      isCollected: false,
+      regionTag: '日漫',
+      author: 'アベツカサ,山田钟人',
+      tags: ['搞笑', '冒险'],
+      description: '打倒魔王“之后”的勇者一行人中，身为魔法使的芙莉莲同时是一个精灵，她和另外三人有着不一样的地方。她对于生活在“之后”的世界、感受到的事情有着不一样的看法......',
+      chapterGroups: ['单话', '单行本', '番外'],
+      chapters: [
+        ChapterPreview(id: 'ch11', title: '第11话', thumb: 'https://picsum.photos/seed/ch11/240/150'),
+        ChapterPreview(id: 'ch12', title: '第12话', thumb: 'https://picsum.photos/seed/ch12/240/150'),
+        ChapterPreview(id: 'ch13', title: '第13话', thumb: 'https://picsum.photos/seed/ch13/240/150'),
+      ],
+      recommendations: [
+        RecommendComic(id: 'r1', title: '景虎君回不去了', author: '雪本愁二', cover: 'https://picsum.photos/seed/rec1/300/400'),
+        RecommendComic(id: 'r2', title: '成为传怪的男娘...', author: 'けいじろー', cover: 'https://picsum.photos/seed/rec2/300/400'),
+        RecommendComic(id: 'r3', title: '长骑美眉', author: '三宅大志', cover: 'https://picsum.photos/seed/rec3/300/400'),
+      ],
+    );
+  }
+}
+
+// ============================================================================
+// 3. 漫画详情页 (ComicDetailPage)
+// ============================================================================
+
+class ComicDetailPage extends StatefulWidget {
+  final String comicId;
+  const ComicDetailPage({super.key, required this.comicId});
+
+  @override
+  State<ComicDetailPage> createState() => _ComicDetailPageState();
+}
+
+class _ComicDetailPageState extends State<ComicDetailPage> {
+  ComicDetailData? _detail;
+  bool _loading = true;
+  int _selectedGroupIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDetail();
+  }
+
+  Future<void> _loadDetail() async {
+    setState(() => _loading = true);
+    try {
+      final data = await ComicDetailApiService.fetchDetail(widget.comicId);
+      if (!mounted) return;
+      setState(() {
+        _detail = data;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _onToggleCollect() async {
+    if (_detail == null) return;
+    final next = !_detail!.isCollected;
+    setState(() => _detail!.isCollected = next);
+    final ok = await ComicDetailApiService.toggleCollect(_detail!.id, !next);
+    if (!ok && mounted) {
+      setState(() => _detail!.isCollected = !next);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('收藏失败，请先登录')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading || _detail == null) {
+      return const Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(child: CircularProgressIndicator(color: Color(0xFFF5C644))),
+      );
+    }
+
+    final data = _detail!;
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildBannerHeader(data),
+                  const SizedBox(height: 14),
+                  _buildTagsRow(data),
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      data.description,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: Color(0xFF222222),
+                        height: 1.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  _buildHighlightSectionHeader('目录', showMore: true),
+                  const SizedBox(height: 12),
+                  _buildChapterGroupTabs(data.chapterGroups),
+                  const SizedBox(height: 14),
+                  _buildChapterPreviewList(data.chapters),
+                  const SizedBox(height: 24),
+                  _buildHighlightSectionHeader('猜你喜欢', showMore: false),
+                  const SizedBox(height: 14),
+                  _buildRecommendGrid(data.recommendations),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ),
+          _buildBottomActionBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBannerHeader(ComicDetailData data) {
+    final topPadding = MediaQuery.of(context).padding.top;
+    return SizedBox(
+      height: 295,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.network(
+            data.bannerUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(color: const Color(0xFF7A6A4A)),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [
+                  Colors.black.withOpacity(0.72),
+                  Colors.black.withOpacity(0.15),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.45, 0.85],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 4,
+            right: 4,
+            top: topPadding + 6,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left, color: Colors.white, size: 30),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.share_outlined, color: Colors.white, size: 22),
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 14,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        data.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${data.popularityText}  |  ${data.scoreText}  |  ${data.statusText}',
+                        style: const TextStyle(
+                          color: Color(0xFFEAEAEA),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: _onToggleCollect,
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF5C644),
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      data.isCollected ? '已收藏' : '+ 收藏',
+                      style: const TextStyle(
+                        color: Color(0xFF222222),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTagsRow(ComicDetailData data) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          _buildTagChip(data.regionTag, isYellow: true),
+          const SizedBox(width: 8),
+          _buildTagChip(data.author, isYellow: false),
+          ...data.tags.map((t) => Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: _buildTagChip(t, isYellow: false),
+              )),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTagChip(String label, {required bool isYellow}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5.5),
+      decoration: BoxDecoration(
+        color: isYellow ? const Color(0xFFFFF7DC) : const Color(0xFFF5F5F5),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: isYellow ? const Color(0xFFD9A326) : const Color(0xFF777777),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHighlightSectionHeader(String title, {bool showMore = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Stack(
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 1,
+                child: Container(height: 8, color: const Color(0xFFF8D568)),
+              ),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF222222),
+                ),
+              ),
+            ],
+          ),
+          if (showMore)
+            const Row(
+              children: [
+                Text('更多', style: TextStyle(fontSize: 13.5, color: Color(0xFF888888))),
+                Icon(Icons.chevron_right, size: 18, color: Color(0xFF888888)),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChapterGroupTabs(List<String> groups) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: List.generate(groups.length, (index) {
+          final isSelected = _selectedGroupIndex == index;
+          return GestureDetector(
+            onTap: () => setState(() => _selectedGroupIndex = index),
+            child: Container(
+              margin: const EdgeInsets.only(right: 10),
+              width: 74,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isSelected ? const Color(0xFFFFF9E6) : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: isSelected ? const Color(0xFFEED280) : const Color(0xFFEEEEEE),
+                  width: 1,
+                ),
+              ),
+              child: Text(
+                groups[index],
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? const Color(0xFFD9A326) : const Color(0xFF777777),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildChapterPreviewList(List<ChapterPreview> chapters) {
+    if (chapters.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16),
+        child: Text('暂无章节', style: TextStyle(color: Color(0xFF888888))),
+      );
+    }
+    return SizedBox(
+      height: 98,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: chapters.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final ch = chapters[index];
+          return GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ReaderPage(comicId: _detail!.id, comicTitle: _detail!.title, cover: _detail!.bannerUrl)),
+              );
+            },
+            child: SizedBox(
+              width: 112,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.network(
+                      ch.thumb,
+                      width: 112,
+                      height: 70,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        width: 112,
+                        height: 70,
+                        color: const Color(0xFFEEEEEE),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    ch.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF777777)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildRecommendGrid(List<RecommendComic> list) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.56,
+      ),
+      itemCount: list.length,
+      itemBuilder: (context, index) {
+        final item = list[index];
+        return GestureDetector(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ComicDetailPage(comicId: item.id)),
+            );
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    item.cover,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    errorBuilder: (_, __, ___) => Container(color: const Color(0xFFEEEEEE)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF222222),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.author,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFF888888)),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBottomActionBar() {
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPadding + 10),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFF2F2F2), width: 1)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: GestureDetector(
+              onTap: () {},
+              child: const Center(
+                child: Text(
+                  '举报',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF888888),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 7,
+            child: GestureDetector(
+              onTap: () {
+                final d = _detail!;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ReaderPage(comicId: d.id, comicTitle: d.title, cover: d.bannerUrl)),
+                );
+              },
+              child: Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5C644),
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                alignment: Alignment.center,
+                child: const Text(
+                  '继续阅读',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF222222),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

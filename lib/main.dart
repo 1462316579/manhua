@@ -9,6 +9,7 @@ import 'bookshelf_page.dart';
 import 'mine_page.dart';
 import 'splash_page.dart';
 import 'reader_page.dart';
+import 'comic_detail_page.dart';
 import 'ranking_page.dart';
 import 'reading_history.dart';
 
@@ -971,7 +972,7 @@ class _HomePageState extends State<HomePage> {
           onTap: () {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
+              MaterialPageRoute(builder: (_) => ComicDetailPage(comicId: item.id)),
             );
           },
           child: Column(
@@ -1030,7 +1031,7 @@ class _HomePageState extends State<HomePage> {
           onTap: () {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
+              MaterialPageRoute(builder: (_) => ComicDetailPage(comicId: item.id)),
             );
           },
           child: Column(
@@ -1286,7 +1287,7 @@ class _CategoryPageState extends State<CategoryPage> {
                       onTap: () {
                         Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => ReaderPage(comicId: item.id, comicTitle: item.title, cover: item.cover)),
+                          MaterialPageRoute(builder: (_) => ComicDetailPage(comicId: item.id)),
                         );
                       },
                       child: Column(
