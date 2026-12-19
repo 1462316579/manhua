@@ -172,16 +172,12 @@ class ReaderApiService {
           }
         }
 
-        if (chapters.isNotEmpty) {
-          return ComicChaptersResponse(
-            comicId: comicId,
-            comicTitle: comicTitle.isNotEmpty ? comicTitle : '漫画',
-            lines: lines.isNotEmpty ? lines : ['默认线路'],
-            chapters: chapters,
-          );
-        }
-        // 若后端没有可解析章节，回退 mock
-        throw Exception('no chapters');
+        return ComicChaptersResponse(
+          comicId: comicId,
+          comicTitle: comicTitle.isNotEmpty ? comicTitle : '漫画',
+          lines: lines.isNotEmpty ? lines : ['默认线路'],
+          chapters: chapters,
+        );
       }
       throw Exception('HTTP ${res.statusCode}');
     } catch (e) {
@@ -323,6 +319,7 @@ class _ReaderPageState extends State<ReaderPage> {
   String _currentLine = '默认线路';
   List<String> _currentImages = [];
   bool _loadingContent = true;
+  String? _errorMsg;
 
   // 浮层显隐状态
   bool _showControls = false;
@@ -415,13 +412,33 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> _initReader() async {
-    final data = await ReaderApiService.fetchChapters(widget.comicId);
-    if (!mounted) return;
     setState(() {
-      _chaptersData = data;
-      _currentLine = data.lines.first;
+      _loadingContent = true;
+      _errorMsg = null;
     });
-    _loadChapter(0);
+    try {
+      final data = await ReaderApiService.fetchChapters(widget.comicId);
+      if (!mounted) return;
+      if (data.chapters.isEmpty) {
+        setState(() {
+          _chaptersData = data;
+          _loadingContent = false;
+          _errorMsg = '暂无章节内容';
+        });
+        return;
+      }
+      setState(() {
+        _chaptersData = data;
+        _currentLine = data.lines.isNotEmpty ? data.lines.first : '默认线路';
+      });
+      await _loadChapter(0);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingContent = false;
+        _errorMsg = '加载失败，请检查网络或稍后重试';
+      });
+    }
   }
 
   Future<void> _loadChapter(int index) async {
@@ -439,18 +456,30 @@ class _ReaderPageState extends State<ReaderPage> {
     setState(() {
       _currentChapterIndex = index;
       _loadingContent = content == null;
+      _errorMsg = null;
     });
 
-    content ??= await ReaderApiService.fetchChapterContent(
-      comicId: widget.comicId,
-      chapterId: ch.id,
-      line: _currentLine,
-    );
+    try {
+      content ??= await ReaderApiService.fetchChapterContent(
+        comicId: widget.comicId,
+        chapterId: ch.id,
+        line: _currentLine,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _currentImages = [];
+        _loadingContent = false;
+        _errorMsg = '章节加载失败，请稍后重试';
+      });
+      return;
+    }
 
     if (!mounted) return;
     setState(() {
       _currentImages = content!.images;
       _loadingContent = false;
+      _errorMsg = _currentImages.isEmpty ? '暂无章节图片' : null;
     });
 
     // 保存最近阅读记录
@@ -524,9 +553,38 @@ class _ReaderPageState extends State<ReaderPage> {
   // ---------------- 底层阅读内容 ----------------
   Widget _buildReaderContent() {
     if (_loadingContent) {
-      return Center(
+      return const Center(
         child: CircularProgressIndicator(
-          color: const Color(0xFFF5C644),
+          color: Color(0xFFF5C644),
+        ),
+      );
+    }
+
+    if (_errorMsg != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_errorMsg!, style: const TextStyle(color: Color(0xFF888888), fontSize: 14)),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: () {
+                  if (_chaptersData == null || _chaptersData!.chapters.isEmpty) {
+                    _initReader();
+                  } else {
+                    _loadChapter(_currentChapterIndex);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                  decoration: BoxDecoration(color: const Color(0xFFF5C644), borderRadius: BorderRadius.circular(18)),
+                  child: const Text('重试', style: TextStyle(color: Color(0xFF222222), fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
