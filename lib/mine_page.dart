@@ -6,6 +6,7 @@ import 'api_config.dart';
 import 'auth_service.dart';
 import 'theme_controller.dart';
 import 'login_page.dart';
+import 'center_toast.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -467,7 +468,9 @@ class _MinePageState extends State<MinePage> {
                       _buildDivider(dividerColor),
                       _buildMenuItem('隐私政策', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
                       _buildDivider(dividerColor),
-                      _buildMenuItem('关于应用', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: version),
+                      _buildMenuItem('关于应用', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, trailingText: version, onTap: () {
+                        CenterToast.show(context, '已是最新版本');
+                      }),
                     ],
                   ),
                 ),
