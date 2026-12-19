@@ -14,17 +14,10 @@ import 'reader_page.dart';
 class ChapterPreview {
   final String id;
   final String title;
-  final String thumb;
+  final String thumb; // 配置的封面/兜底封面
+  final String sourceUrl; // 章节地址（可用于取正文首图）
 
-  ChapterPreview({required this.id, required this.title, required this.thumb});
-
-  factory ChapterPreview.fromJson(Map<String, dynamic> json) {
-    return ChapterPreview(
-      id: json['id']?.toString() ?? '',
-      title: json['title'] ?? '',
-      thumb: json['thumb'] ?? '',
-    );
-  }
+  ChapterPreview({required this.id, required this.title, required this.thumb, this.sourceUrl = ''});
 }
 
 class RecommendComic {
@@ -129,6 +122,7 @@ class ComicDetailApiService {
           .toList();
 
       // 章节（从 chapter_list/url 解析，保留完整目录）
+      // 支持格式：title$url$thumb（thumb 为可选配置封面）
       final chapters = <ChapterPreview>[];
       final chapterListRaw = (data['manga_chapter_list'] as List? ?? []);
       for (final src in chapterListRaw) {
@@ -140,7 +134,14 @@ class ComicDetailApiService {
           if (parts.isEmpty) continue;
           final t = parts[0].trim();
           if (t.isEmpty) continue;
-          chapters.add(ChapterPreview(id: t, title: t, thumb: cover));
+          final sourceUrl = parts.length > 1 ? parts[1].trim() : '';
+          final configuredThumb = parts.length > 2 ? parts[2].trim() : '';
+          chapters.add(ChapterPreview(
+            id: sourceUrl.isNotEmpty ? sourceUrl : t,
+            title: t,
+            thumb: configuredThumb.isNotEmpty ? configuredThumb : cover, // 1)配置封面 3)兜底漫画封面
+            sourceUrl: sourceUrl,
+          ));
         }
         if (chapters.isNotEmpty) break;
       }
@@ -540,6 +541,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
         child: Text('暂无章节', style: TextStyle(color: Color(0xFF888888))),
       );
     }
+    final d = _detail!;
     return SizedBox(
       height: 98,
       child: ListView.separated(
@@ -553,7 +555,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => ReaderPage(comicId: _detail!.id, comicTitle: _detail!.title, cover: _detail!.bannerUrl)),
+                MaterialPageRoute(builder: (_) => ReaderPage(comicId: d.id, comicTitle: d.title, cover: d.bannerUrl)),
               );
             },
             child: SizedBox(
@@ -563,16 +565,12 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
-                    child: Image.network(
-                      ch.thumb,
+                    child: _ChapterThumb(
+                      comicId: d.id,
+                      chapter: ch,
+                      fallbackCover: d.bannerUrl,
                       width: 112,
                       height: 70,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        width: 112,
-                        height: 70,
-                        color: const Color(0xFFEEEEEE),
-                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -854,6 +852,112 @@ class _ChapterCatalogPageState extends State<ChapterCatalogPage> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ChapterThumb extends StatefulWidget {
+  final String comicId;
+  final ChapterPreview chapter;
+  final String fallbackCover;
+  final double width;
+  final double height;
+
+  const _ChapterThumb({
+    required this.comicId,
+    required this.chapter,
+    required this.fallbackCover,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  State<_ChapterThumb> createState() => _ChapterThumbState();
+}
+
+class _ChapterThumbState extends State<_ChapterThumb> {
+  static final Map<String, String> _cache = {};
+  String? _resolved;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  String get _cacheKey => '${widget.comicId}__${widget.chapter.id}__${widget.chapter.title}';
+
+  bool _isImageUrl(String url) {
+    final u = url.toLowerCase();
+    return u.startsWith('http://') || u.startsWith('https://');
+  }
+
+  Future<void> _resolve() async {
+    final ch = widget.chapter;
+    // 1) 配置了章节封面（非回退封面）
+    if (ch.thumb.isNotEmpty && ch.thumb != widget.fallbackCover && _isImageUrl(ch.thumb)) {
+      _set(ch.thumb);
+      return;
+    }
+
+    // 缓存
+    final cached = _cache[_cacheKey];
+    if (cached != null && cached.isNotEmpty) {
+      _set(cached);
+      return;
+    }
+
+    // 2) 尝试从章节正文取第一张图
+    try {
+      final res = await ReaderApiService.fetchChapterContent(
+        comicId: widget.comicId,
+        chapterId: ch.sourceUrl.isNotEmpty ? ch.sourceUrl : ch.id,
+        line: '默认线路',
+      );
+      if (res.images.isNotEmpty) {
+        final first = res.images.first;
+        _cache[_cacheKey] = first;
+        _set(first);
+        return;
+      }
+    } catch (_) {}
+
+    // 2b) 如果章节地址本身就是图片，直接用
+    if (ch.sourceUrl.isNotEmpty && _isImageUrl(ch.sourceUrl)) {
+      final u = ch.sourceUrl;
+      final lower = u.toLowerCase();
+      if (lower.contains('.jpg') || lower.contains('.jpeg') || lower.contains('.png') || lower.contains('.webp') || lower.contains('.gif')) {
+        _cache[_cacheKey] = u;
+        _set(u);
+        return;
+      }
+    }
+
+    // 3) 回退漫画封面
+    _set(widget.fallbackCover);
+  }
+
+  void _set(String url) {
+    if (!mounted) return;
+    setState(() => _resolved = url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _resolved ?? (widget.chapter.thumb.isNotEmpty ? widget.chapter.thumb : widget.fallbackCover);
+    if (url.isEmpty) {
+      return Container(width: widget.width, height: widget.height, color: const Color(0xFFEEEEEE));
+    }
+    return Image.network(
+      url,
+      width: widget.width,
+      height: widget.height,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => Container(
+        width: widget.width,
+        height: widget.height,
+        color: const Color(0xFFEEEEEE),
       ),
     );
   }
