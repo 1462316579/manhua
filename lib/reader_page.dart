@@ -27,21 +27,26 @@ class ChapterItem {
 class ComicChaptersResponse {
   final String comicId;
   final String comicTitle;
-  final List<String> lines;
+  final List<String> lines; // 显示名称
+  final List<String> lineCodes; // 实际编码
   final List<ChapterItem> chapters;
 
   ComicChaptersResponse({
     required this.comicId,
     required this.comicTitle,
     required this.lines,
+    required this.lineCodes,
     required this.chapters,
   });
 
   factory ComicChaptersResponse.fromJson(Map<String, dynamic> json) {
+    final lines = List<String>.from(json['lines'] ?? ['默认线路']);
+    final codes = List<String>.from(json['lineCodes'] ?? json['lines'] ?? ['默认线路']);
     return ComicChaptersResponse(
       comicId: json['comicId'] ?? '',
       comicTitle: json['comicTitle'] ?? '',
-      lines: List<String>.from(json['lines'] ?? ['默认线路']),
+      lines: lines,
+      lineCodes: codes,
       chapters: (json['chapters'] as List? ?? []).map((e) => ChapterItem.fromJson(e)).toList(),
     );
   }
@@ -88,15 +93,32 @@ class ReaderApiService {
         final data = Map<String, dynamic>.from((json['data'] ?? {}) as Map);
         final comicTitle = (data['manga_name'] ?? data['comicTitle'] ?? '').toString();
 
-        // maccms-go 章节结构：manga_chapter_list = [{sid,from,url,...}]
+        // maccms-go 章节结构：manga_chapter_list = [{sid,from,url,note,...}]
         final chapterListRaw = (data['manga_chapter_list'] as List? ?? []);
         final lines = <String>[];
+        final lineCodes = <String>[];
         final chapters = <ChapterItem>[];
 
         for (final src in chapterListRaw) {
           if (src is! Map) continue;
-          final from = (src['from'] ?? '默认线路').toString();
-          if (from.isNotEmpty) lines.add(from);
+          final from = (src['from'] ?? '').toString().trim();
+          final note = (src['note'] ?? '').toString().trim();
+          final name = (src['name'] ?? src['source_name'] ?? '').toString().trim();
+          final code = from.isNotEmpty ? from : '默认线路';
+          // 显示名称优先级：name/note > 可读名称 > 线路N（避免显示编码）
+          String display = name.isNotEmpty ? name : (note.isNotEmpty ? note : '');
+          if (display.isEmpty) {
+            final isCodeLike = RegExp(r'^[a-zA-Z0-9_\-]+$').hasMatch(code) && !RegExp(r'[\u4e00-\u9fff]').hasMatch(code);
+            if (code == '默认线路' || !isCodeLike) {
+              display = code;
+            } else {
+              display = '线路${lines.length + 1}';
+            }
+          }
+          if (code.isNotEmpty) {
+            lines.add(display);
+            lineCodes.add(code);
+          }
           final url = (src['url'] ?? '').toString();
           // url 常见格式："第1话$xxx#第2话$xxx" 或 JSON/其它格式；做 best-effort 解析
           if (url.isNotEmpty && chapters.isEmpty) {
@@ -176,6 +198,7 @@ class ReaderApiService {
           comicId: comicId,
           comicTitle: comicTitle.isNotEmpty ? comicTitle : '漫画',
           lines: lines.isNotEmpty ? lines : ['默认线路'],
+          lineCodes: lineCodes.isNotEmpty ? lineCodes : ['默认线路'],
           chapters: chapters,
         );
       }
@@ -290,6 +313,7 @@ class ReaderApiService {
       comicId: comicId,
       comicTitle: '不要骚扰上司',
       lines: ['默认线路', '备用线路A', '备用线路B'],
+      lineCodes: ['默认线路', '备用线路A', '备用线路B'],
       chapters: List.generate(
         titles.length,
         (i) => ChapterItem(id: 'ch${i + 1}', title: titles[i]),
