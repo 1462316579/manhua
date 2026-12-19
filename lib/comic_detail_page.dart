@@ -129,16 +129,46 @@ class ComicDetailApiService {
         if (src is! Map) continue;
         final url = (src['url'] ?? '').toString();
         if (url.isEmpty) continue;
-        for (final seg in url.split('#')) {
-          final s = seg.trim();
-          if (s.isEmpty) continue;
+        final segs = url.split('#').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        bool isImg(String v) {
+          final ls = v.toLowerCase();
+          return ls.contains('.jpg') || ls.contains('.jpeg') || ls.contains('.png') || ls.contains('.webp') || ls.contains('.gif');
+        }
+        bool isUrlLike(String v) => v.startsWith('http://') || v.startsWith('https://') || v.contains('/');
+        for (int i = 0; i < segs.length; i++) {
+          final s = segs[i];
           final parts = s.split('\$');
-          // 支持“封面使用#区分”：如果该段本身是图片URL且前一章无独立封面，则作为前一章封面
-          bool isImg(String v) {
-            final ls = v.toLowerCase();
-            return ls.contains('.jpg') || ls.contains('.jpeg') || ls.contains('.png') || ls.contains('.webp') || ls.contains('.gif');
+          // 格式：标题#封面$地址  （分割后变成 ["标题", "封面$地址"]）
+          if (parts.length == 1 && !isImg(s) && i + 1 < segs.length && segs[i + 1].contains('\$')) {
+            final next = segs[i + 1];
+            final np = next.split('\$');
+            final a = np.length > 1 ? np[0].trim() : '';
+            final b = np.length > 2 ? np.sublist(1).join('\$').trim() : (np.length == 2 ? np[1].trim() : '');
+            // next 形如 "封面$地址" 或 "地址$封面"
+            String configuredThumb = '';
+            String sourceUrl = '';
+            if (np.length == 2) {
+              final x = np[0].trim();
+              final y = np[1].trim();
+              if (isImg(x) && isUrlLike(y)) { configuredThumb = x; sourceUrl = y; }
+              else if (isImg(y) && isUrlLike(x)) { configuredThumb = y; sourceUrl = x; }
+              else { configuredThumb = x; sourceUrl = y; } // 默认 封面$地址
+            } else {
+              // 多段兜底
+              configuredThumb = a;
+              sourceUrl = b;
+            }
+            chapters.add(ChapterPreview(
+              id: sourceUrl.isNotEmpty ? sourceUrl : s,
+              title: s,
+              thumb: configuredThumb.isNotEmpty ? configuredThumb : cover,
+              sourceUrl: sourceUrl,
+            ));
+            i++; // consume next
+            continue;
           }
-          bool isUrlLike(String v) => v.startsWith('http://') || v.startsWith('https://') || v.contains('/');
+
+          // 支持“封面使用#区分”：如果该段本身是图片URL且前一章无独立封面，则作为前一章封面
           if (parts.length == 1 && chapters.isNotEmpty && isImg(s) && isUrlLike(s)) {
             final prev = chapters.last;
             if (prev.thumb == cover) {
@@ -169,7 +199,7 @@ class ComicDetailApiService {
           chapters.add(ChapterPreview(
             id: sourceUrl.isNotEmpty ? sourceUrl : t,
             title: t,
-            thumb: configuredThumb.isNotEmpty ? configuredThumb : cover, // 1)配置封面 3)兜底漫画封面
+            thumb: configuredThumb.isNotEmpty ? configuredThumb : cover,
             sourceUrl: sourceUrl,
           ));
         }

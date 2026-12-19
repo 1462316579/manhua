@@ -100,11 +100,42 @@ class ReaderApiService {
           final url = (src['url'] ?? '').toString();
           // url 常见格式："第1话$xxx#第2话$xxx" 或 JSON/其它格式；做 best-effort 解析
           if (url.isNotEmpty && chapters.isEmpty) {
-            for (final seg in url.split('#')) {
-              final parts = seg.split('\$');
+            final segs = url.split('#').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+            bool isImg(String v) {
+              final ls = v.toLowerCase();
+              return ls.contains('.jpg') || ls.contains('.jpeg') || ls.contains('.png') || ls.contains('.webp') || ls.contains('.gif');
+            }
+            bool isUrlLike(String v) => v.startsWith('http://') || v.startsWith('https://') || v.contains('/');
+            for (int i = 0; i < segs.length; i++) {
+              final s = segs[i];
+              final parts = s.split('\$');
+              // 格式：标题#封面$地址 => ["标题", "封面$地址"]
+              if (parts.length == 1 && !isImg(s) && i + 1 < segs.length && segs[i + 1].contains('\$')) {
+                final np = segs[i + 1].split('\$');
+                String id = s;
+                if (np.length >= 2) {
+                  final x = np[0].trim();
+                  final y = np[1].trim();
+                  if (isImg(x) && isUrlLike(y)) id = y;
+                  else if (isImg(y) && isUrlLike(x)) id = x;
+                  else id = y; // 默认 封面$地址 => 地址在后
+                }
+                chapters.add(ChapterItem(id: id.isNotEmpty ? id : s, title: s));
+                i++;
+                continue;
+              }
+              // 图片段（#封面）跳过
+              if (parts.length == 1 && isImg(s)) continue;
               if (parts.isEmpty) continue;
               final title = parts[0].trim();
-              final id = parts.length > 1 ? parts[1].trim() : title;
+              String id = parts.length > 1 ? parts[1].trim() : title;
+              if (parts.length > 2) {
+                final a = parts[1].trim();
+                final b = parts[2].trim();
+                if (isImg(a) && isUrlLike(b)) id = b;       // 标题$封面$地址
+                else if (isImg(b) && isUrlLike(a)) id = a;  // 标题$地址$封面
+                else id = b; // 默认 标题$封面$地址
+              }
               if (title.isNotEmpty) {
                 chapters.add(ChapterItem(id: id.isNotEmpty ? id : title, title: title));
               }
