@@ -13,6 +13,7 @@ import 'comic_detail_page.dart';
 import 'ranking_page.dart';
 import 'reading_history.dart';
 import 'theme_controller.dart';
+import 'announcement_dialog.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -482,6 +483,16 @@ class MainScaffold extends StatefulWidget {
 class _MainScaffoldState extends State<MainScaffold> {
   int _currentIndex = 0;
   final Set<int> _loadedTabs = {0};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final ann = await AnnouncementApiService.fetchLatestAnnouncement();
+      if (!mounted || ann == null) return;
+      await AnnouncementDialog.show(context, ann);
+    });
+  }
 
   Widget _buildPage(int index) {
     if (!_loadedTabs.contains(index)) {
