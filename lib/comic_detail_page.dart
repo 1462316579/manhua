@@ -56,7 +56,6 @@ class ComicDetailData {
   final String author;
   final List<String> tags;
   final String description;
-  final List<String> chapterGroups;
   final List<ChapterPreview> chapters;
   final List<RecommendComic> recommendations;
 
@@ -72,7 +71,6 @@ class ComicDetailData {
     required this.author,
     required this.tags,
     required this.description,
-    required this.chapterGroups,
     required this.chapters,
     required this.recommendations,
   });
@@ -171,7 +169,6 @@ class ComicDetailApiService {
         author: author.isNotEmpty ? author : '未知作者',
         tags: tags,
         description: desc.isNotEmpty ? desc : '暂无简介',
-        chapterGroups: const ['单话'],
         chapters: chapters,
         recommendations: recs,
       );
@@ -214,7 +211,6 @@ class ComicDetailApiService {
       author: 'アベツカサ,山田钟人',
       tags: ['搞笑', '冒险'],
       description: '打倒魔王“之后”的勇者一行人中，身为魔法使的芙莉莲同时是一个精灵，她和另外三人有着不一样的地方。她对于生活在“之后”的世界、感受到的事情有着不一样的看法......',
-      chapterGroups: ['单话', '单行本', '番外'],
       chapters: [
         ChapterPreview(id: 'ch11', title: '第11话', thumb: 'https://picsum.photos/seed/ch11/240/150'),
         ChapterPreview(id: 'ch12', title: '第12话', thumb: 'https://picsum.photos/seed/ch12/240/150'),
@@ -244,7 +240,6 @@ class ComicDetailPage extends StatefulWidget {
 class _ComicDetailPageState extends State<ComicDetailPage> {
   ComicDetailData? _detail;
   bool _loading = true;
-  int _selectedGroupIndex = 0;
 
   @override
   void initState() {
@@ -330,14 +325,11 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
                             comicTitle: d.title,
                             cover: d.bannerUrl,
                             chapters: d.chapters,
-                            groups: d.chapterGroups,
                           ),
                         ),
                       );
                     },
                   ),
-                  const SizedBox(height: 12),
-                  _buildChapterGroupTabs(data.chapterGroups),
                   const SizedBox(height: 14),
                   _buildChapterPreviewList(data.chapters.take(12).toList()),
                   const SizedBox(height: 24),
@@ -539,41 +531,6 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     );
   }
 
-  Widget _buildChapterGroupTabs(List<String> groups) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: List.generate(groups.length, (index) {
-          final isSelected = _selectedGroupIndex == index;
-          return GestureDetector(
-            onTap: () => setState(() => _selectedGroupIndex = index),
-            child: Container(
-              margin: const EdgeInsets.only(right: 10),
-              width: 74,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFFFF9E6) : Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isSelected ? const Color(0xFFEED280) : const Color(0xFFEEEEEE),
-                  width: 1,
-                ),
-              ),
-              child: Text(
-                groups[index],
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected ? const Color(0xFFD9A326) : const Color(0xFF777777),
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
 
   Widget _buildChapterPreviewList(List<ChapterPreview> chapters) {
     if (chapters.isEmpty) {
@@ -763,7 +720,6 @@ class ChapterCatalogPage extends StatefulWidget {
   final String comicTitle;
   final String cover;
   final List<ChapterPreview> chapters;
-  final List<String> groups;
 
   const ChapterCatalogPage({
     super.key,
@@ -771,7 +727,6 @@ class ChapterCatalogPage extends StatefulWidget {
     required this.comicTitle,
     required this.cover,
     required this.chapters,
-    required this.groups,
   });
 
   @override
@@ -779,7 +734,6 @@ class ChapterCatalogPage extends StatefulWidget {
 }
 
 class _ChapterCatalogPageState extends State<ChapterCatalogPage> {
-  int _selectedGroup = 0;
   bool _ascending = true;
 
   @override
@@ -807,19 +761,16 @@ class _ChapterCatalogPageState extends State<ChapterCatalogPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Text(
-              widget.comicTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, color: Color(0xFF888888)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                Expanded(child: _buildGroupTabs()),
+                Expanded(
+                  child: Text(
+                    widget.comicTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, color: Color(0xFF888888)),
+                  ),
+                ),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => setState(() => _ascending = !_ascending),
@@ -897,40 +848,6 @@ class _ChapterCatalogPageState extends State<ChapterCatalogPage> {
                   ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildGroupTabs() {
-    final groups = widget.groups.isEmpty ? ['单话'] : widget.groups;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: List.generate(groups.length, (index) {
-          final isSelected = _selectedGroup == index;
-          return GestureDetector(
-            onTap: () => setState(() => _selectedGroup = index),
-            child: Container(
-              margin: const EdgeInsets.only(right: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFFFF9E6) : Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isSelected ? const Color(0xFFEED280) : const Color(0xFFEEEEEE),
-                ),
-              ),
-              child: Text(
-                groups[index],
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected ? const Color(0xFFD9A326) : const Color(0xFF777777),
-                ),
-              ),
-            ),
-          );
-        }),
       ),
     );
   }
