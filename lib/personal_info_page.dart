@@ -242,7 +242,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                   _divider(),
                   _inputRow(label: '手机号', controller: _phoneCtrl, hint: '请输入手机号', keyboardType: TextInputType.phone),
                   _divider(),
-                  _inputRow(label: 'QQ', controller: _qqCtrl, hint: '请输入QQ号', keyboardType: TextInputType.number),
+                  _inputRow(label: '账号', controller: _qqCtrl, hint: '请输入账号'),
                 ]),
               ],
             ),
