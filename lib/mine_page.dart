@@ -939,6 +939,101 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
 }
 
 // ============================================================================
+// 动态模型与 API
+// ============================================================================
+
+class UserMomentItem {
+  final String id;
+  final String content;
+  final String timeAgo;
+  final int views;
+  final int comments;
+  final int likes;
+  final int userId;
+
+  UserMomentItem({
+    required this.id,
+    required this.content,
+    required this.timeAgo,
+    required this.views,
+    required this.comments,
+    required this.likes,
+    required this.userId,
+  });
+
+  factory UserMomentItem.fromJson(Map<String, dynamic> json) {
+    return UserMomentItem(
+      id: (json['post_id'] ?? json['id'] ?? '').toString(),
+      content: (json['post_content'] ?? json['content'] ?? '').toString(),
+      timeAgo: _fmtMomentTime(json['post_time'] ?? json['timeAgo']),
+      views: int.tryParse('${json['post_hits'] ?? json['views'] ?? 0}') ?? 0,
+      comments: int.tryParse('${json['comment_num'] ?? json['comments'] ?? 0}') ?? 0,
+      likes: int.tryParse('${json['post_up'] ?? json['likes'] ?? 0}') ?? 0,
+      userId: int.tryParse('${json['user_id'] ?? 0}') ?? 0,
+    );
+  }
+
+  static String _fmtMomentTime(dynamic t) {
+    if (t == null) return '';
+    if (t is String && t.contains('-')) return t;
+    final ts = t is int ? t : int.tryParse(t.toString()) ?? 0;
+    if (ts <= 0) return t.toString();
+    final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return '刚刚';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
+    if (diff.inHours < 24) return '${diff.inHours}小时前';
+    if (diff.inDays < 30) return '${diff.inDays}天前';
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+  }
+}
+
+class UserMomentApiService {
+  static const String baseUrl = ApiConfig.baseUrl;
+  static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
+
+  static Map<String, String> _authHeaders() {
+    final token = ApiConfig.authToken;
+    if (token.isEmpty) return {};
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  static Future<List<UserMomentItem>> fetchMoments({required String userId}) async {
+    final uri = Uri.parse('$baseUrl/v1/community/list').replace(queryParameters: {
+      'page': '1',
+      'limit': '50',
+      'user_id': userId,
+      'mine': '1',
+    });
+    final res = await http.get(uri, headers: _authHeaders()).timeout(_timeout);
+    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final list = (json['list'] as List? ?? (json['data'] is Map ? (json['data']['list'] as List? ?? []) : []));
+    final items = list.whereType<Map>().map((e) => UserMomentItem.fromJson(Map<String, dynamic>.from(e))).toList();
+    final uid = int.tryParse(userId) ?? 0;
+    if (uid > 0) {
+      return items.where((e) => e.userId == 0 || e.userId == uid).toList();
+    }
+    return items;
+  }
+
+  static Future<(bool, String)> deleteMoment(String postId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/v1/community/delete'),
+        headers: _authHeaders(),
+        body: {'post_id': postId, 'id': postId},
+      ).timeout(_timeout);
+      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final ok = (json['code'] ?? 0) == 1;
+      return (ok, (json['msg'] ?? (ok ? '删除成功' : '删除失败')).toString());
+    } catch (e) {
+      return (false, '删除失败：$e');
+    }
+  }
+}
+
+// ============================================================================
 // 5. 个人主页：漫单与动态 (UserHomePage)
 // ============================================================================
 
@@ -955,6 +1050,44 @@ class _UserHomePageState extends State<UserHomePage> {
   int _mainTab = 0;
   // 0: 创建, 1: 收藏
   int _bookSubTab = 0;
+
+  List<UserMomentItem> _moments = [];
+  bool _loadingMoments = false;
+  bool _loadedMoments = false;
+
+  Future<void> _loadMoments() async {
+    if (_loadingMoments) return;
+    setState(() => _loadingMoments = true);
+    try {
+      final list = await UserMomentApiService.fetchMoments(userId: widget.profile.userId);
+      if (!mounted) return;
+      setState(() {
+        _moments = list;
+        _loadingMoments = false;
+        _loadedMoments = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _moments = [];
+        _loadingMoments = false;
+        _loadedMoments = true;
+      });
+    }
+  }
+
+  Future<void> _deleteMoment(UserMomentItem item) async {
+    final (ok, msg) = await UserMomentApiService.deleteMoment(item.id);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _moments.removeWhere((e) => e.id == item.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已删除'), duration: Duration(milliseconds: 800)),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1080,7 +1213,12 @@ class _UserHomePageState extends State<UserHomePage> {
     final isSelected = _mainTab == index;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _mainTab = index),
+      onTap: () {
+        setState(() => _mainTab = index);
+        if (index == 1 && !_loadedMoments) {
+          _loadMoments();
+        }
+      },
       child: Column(
         children: [
           Text(
@@ -1136,8 +1274,27 @@ class _UserHomePageState extends State<UserHomePage> {
 
   Widget _buildTabContent() {
     if (_mainTab == 1) {
-      return const Center(
-        child: Text('还没有发布动态', style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
+      if (_loadingMoments) {
+        return const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)));
+      }
+      if (_moments.isEmpty) {
+        return const Center(
+          child: Text('还没有发布动态', style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
+        );
+      }
+      return ListView(
+        padding: EdgeInsets.zero,
+        physics: const BouncingScrollPhysics(),
+        children: [
+          ..._moments.map((m) => _buildMomentItem(m)),
+          Container(height: 8, color: const Color(0xFFF7F8FA)),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 26),
+            child: Center(
+              child: Text('没有更多了', style: TextStyle(fontSize: 14, color: Color(0xFF888888), fontWeight: FontWeight.w500)),
+            ),
+          ),
+        ],
       );
     }
     if (_bookSubTab == 1) {
@@ -1175,6 +1332,203 @@ class _UserHomePageState extends State<UserHomePage> {
           '还没有创建漫单',
           style: TextStyle(fontSize: 15, color: Color(0xFF777777), fontWeight: FontWeight.w500)),
       ],
+    );
+  }
+
+  Widget _buildMomentItem(UserMomentItem item) {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _buildAvatarSmall(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.profile.nickname, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF222222))),
+                    const SizedBox(height: 2),
+                    Text(item.timeAgo, style: const TextStyle(fontSize: 12.5, color: Color(0xFF888888))),
+                  ],
+                ),
+              ),
+              MomentDeleteMenuButton(onDelete: () => _deleteMoment(item)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(item.content, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF222222), height: 1.4)),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _buildMomentStat(Icons.visibility_outlined, item.views),
+              const SizedBox(width: 28),
+              _buildMomentStat(Icons.chat_bubble_outline, item.comments),
+              const SizedBox(width: 28),
+              _buildMomentStat(Icons.thumb_up_alt_outlined, item.likes),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAvatarSmall() {
+    final url = widget.profile.avatar.trim();
+    if (url.isEmpty) return const _CartoonAvatar(size: 34);
+    final resolved = url.startsWith('http://') || url.startsWith('https://')
+        ? url
+        : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xFFEEEEEE), width: 1)),
+      child: ClipOval(
+        child: Image.network(resolved, width: 34, height: 34, fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, __, ___) => const _CartoonAvatar(size: 34)),
+      ),
+    );
+  }
+
+  Widget _buildMomentStat(IconData icon, int count) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: const Color(0xFF666666)),
+        const SizedBox(width: 5),
+        Text('$count', style: const TextStyle(fontSize: 13, color: Color(0xFF666666))),
+      ],
+    );
+  }
+}
+
+// ============================================================================
+// 动态右上角三点 + 红色“删除”气泡菜单
+// ============================================================================
+
+class MomentDeleteMenuButton extends StatefulWidget {
+  final VoidCallback onDelete;
+  const MomentDeleteMenuButton({super.key, required this.onDelete});
+
+  @override
+  State<MomentDeleteMenuButton> createState() => _MomentDeleteMenuButtonState();
+}
+
+class _MomentDeleteMenuButtonState extends State<MomentDeleteMenuButton> {
+  bool _isPressed = false;
+  OverlayEntry? _menuEntry;
+
+  void _toggleMenu() {
+    if (_menuEntry != null) {
+      _closeMenu();
+      return;
+    }
+    setState(() => _isPressed = true);
+
+    final RenderBox box = context.findRenderObject() as RenderBox;
+    final Offset buttonOffset = box.localToGlobal(Offset.zero);
+    final Size buttonSize = box.size;
+    final screenWidth = MediaQuery.of(context).size.width;
+
+    const menuWidth = 114.0;
+    const menuHeight = 50.0;
+
+    double left = buttonOffset.dx + buttonSize.width - menuWidth + 8;
+    if (left + menuWidth > screenWidth - 14) {
+      left = screenWidth - 14 - menuWidth;
+    }
+    if (left < 14) left = 14;
+    final double top = buttonOffset.dy + buttonSize.height + 6;
+
+    _menuEntry = OverlayEntry(
+      builder: (ctx) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _closeMenu,
+              ),
+            ),
+            Positioned(
+              left: left,
+              top: top,
+              width: menuWidth,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  height: menuHeight,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.12),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      _closeMenu();
+                      widget.onDelete();
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline, size: 18, color: Color(0xFFE04F4F)),
+                          SizedBox(width: 8),
+                          Text('删除', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xFFE04F4F))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    Overlay.of(context).insert(_menuEntry!);
+  }
+
+  void _closeMenu() {
+    _menuEntry?.remove();
+    _menuEntry = null;
+    if (mounted) setState(() => _isPressed = false);
+  }
+
+  @override
+  void dispose() {
+    _closeMenu();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleMenu,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: _isPressed ? const Color(0xFFF2F2F2) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        alignment: Alignment.center,
+        child: const Icon(Icons.more_vert, color: Color(0xFF666666), size: 20),
+      ),
     );
   }
 }
