@@ -762,47 +762,6 @@ class _TaskCenterPageState extends State<TaskCenterPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // 任务说明卡片
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '任务说明',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF222222)),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          '广告解锁说明前2次广告各得30分钟阅读，第3次解锁当天全天。\n需完整看完并完成任务才计数，奖励可能延迟1-5分钟，两次请间隔几分钟，连续刷会减收益。\n\n看不了广告？\n多数是手动限制了App权限，导致广告SDK无法正常加载。\n请到设置→应用→本App，把你之前关闭的权限重新打开。\n我们不收集你的任何信息（仅保留注册时填写的内容），位置等其他权限是广告联盟获取的，与我们无关。广告均为正规合规广告，可放心观看。\n仍无法观看请卸载后从官网重装：www.lizimh.com',
-                          style: TextStyle(fontSize: 14, color: Color(0xFF555555), height: 1.45),
-                        ),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 44,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFF5C644),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () {},
-                            child: const Text(
-                              '观看广告',
-                              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Color(0xFF222222)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
                   // 任务进度卡片
                   Container(
                     width: double.infinity,
