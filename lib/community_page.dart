@@ -101,6 +101,38 @@ class CommunityApiService {
   static const bool enableMockFallback = ApiConfig.enableMockFallback;
   static const Duration _timeout = Duration(seconds: ApiConfig.timeoutSeconds);
 
+  static Map<String, String> _authHeaders() {
+    final token = ApiConfig.authToken;
+    if (token.isEmpty) return {};
+    return {'Authorization': 'Bearer $token'};
+  }
+
+  static String _mapChannelToType(String channel) {
+    switch (channel) {
+      case '分享':
+        return 'share_comic';
+      case '求书':
+        return 'request_comic';
+      case '日常':
+        return 'daily';
+      case '推荐':
+      default:
+        return '';
+    }
+  }
+
+  static String _formatTime(dynamic ts) {
+    final n = int.tryParse('${ts ?? ''}') ?? 0;
+    if (n <= 0) return ts?.toString() ?? '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(n * 1000);
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return '刚刚';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
+    if (diff.inHours < 24) return '${diff.inHours}小时前';
+    if (diff.inDays < 30) return '${diff.inDays}天前';
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+  }
+
   static Future<CommunityPostResponse> fetchPosts({
     required String channel,
     required String sort,
@@ -108,33 +140,56 @@ class CommunityApiService {
     int pageSize = 10,
   }) async {
     try {
-      // 对接 maccms-go 留言/社区接口：gbook/get_list
-      final uri = Uri.parse('$baseUrl/gbook/get_list').replace(queryParameters: {
+      // 对接 maccms-go 社区接口：/v1/community/list
+      final query = <String, String>{
         'page': page.toString(),
         'limit': pageSize.toString(),
-      });
-      final res = await http.get(uri).timeout(_timeout);
+      };
+      final type = _mapChannelToType(channel);
+      if (type.isNotEmpty) query['type'] = type;
+      if (sort == '最热') query['order'] = 'hot';
+
+      final uri = Uri.parse('$baseUrl/v1/community/list').replace(queryParameters: query);
+      final res = await http.get(uri, headers: _authHeaders()).timeout(_timeout);
       if (res.statusCode == 200) {
         final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        if ((json['code'] ?? 0) != 1) {
+          throw Exception(json['msg'] ?? 'error');
+        }
         final list = (json['list'] as List? ?? []).whereType<Map>().map((e) {
           final m = Map<String, dynamic>.from(e);
-          // gbook 字段映射到社区帖子模型
+          final shareType = (m['share_type'] ?? '').toString();
+          final shareTitle = (m['share_title'] ?? '').toString();
+          final sharePic = (m['share_pic'] ?? '').toString();
+          final hasShare = shareTitle.isNotEmpty && sharePic.isNotEmpty;
           return CommunityPost(
-            id: (m['gbook_id'] ?? m['id'] ?? '').toString(),
-            userName: (m['user_name'] ?? (m['user_id'] != null ? '用户${m['user_id']}' : '匿名用户')).toString(),
-            avatar: (m['avatar'] ?? m['user_portrait'] ?? '').toString(),
+            id: (m['post_id'] ?? m['id'] ?? '').toString(),
+            userName: (m['user_name'] ?? '匿名用户').toString(),
+            avatar: (m['user_avatar'] ?? '').toString(),
             isVip: false,
-            timeAgo: (m['gbook_time'] ?? m['timeAgo'] ?? '').toString(),
-            content: (m['gbook_content'] ?? m['content'] ?? '').toString(),
-            views: int.tryParse('${m['views'] ?? 0}') ?? 0,
-            comments: (m['gbook_reply'] != null && m['gbook_reply'].toString().isNotEmpty) ? 1 : 0,
-            likes: int.tryParse('${m['likes'] ?? 0}') ?? 0,
-            attachmentType: 'none',
+            timeAgo: _formatTime(m['post_time']),
+            content: (m['post_content'] ?? m['post_title'] ?? '').toString(),
+            views: int.tryParse('${m['post_hits'] ?? m['views'] ?? 0}') ?? 0,
+            comments: int.tryParse('${m['comment_num'] ?? 0}') ?? 0,
+            likes: int.tryParse('${m['post_up'] ?? m['likes'] ?? 0}') ?? 0,
+            attachmentType: hasShare ? (shareType == 'booklist' ? 'list' : 'comic') : 'none',
+            comic: hasShare && shareType != 'booklist'
+                ? ComicAttachment(
+                    title: shareTitle,
+                    cover: sharePic,
+                    author: (m['share_author'] ?? '分享').toString(),
+                    tags: [
+                      if ((m['post_type_name'] ?? '').toString().isNotEmpty) (m['post_type_name'] ?? '').toString(),
+                    ],
+                  )
+                : null,
+            bookListTitle: hasShare && shareType == 'booklist' ? shareTitle : null,
           );
         }).toList();
-        final pageCount = int.tryParse('${json['pagecount'] ?? 0}') ?? 0;
+        final total = int.tryParse('${json['total'] ?? 0}') ?? 0;
         final curPage = int.tryParse('${json['page'] ?? page}') ?? page;
-        final hasMore = pageCount > 0 ? curPage < pageCount : list.length >= pageSize;
+        final limit = int.tryParse('${json['limit'] ?? pageSize}') ?? pageSize;
+        final hasMore = (curPage * limit) < total ? true : list.length >= pageSize;
         return CommunityPostResponse(list: list, hasMore: hasMore);
       }
       throw Exception('HTTP ${res.statusCode}');
@@ -144,6 +199,30 @@ class CommunityApiService {
         return _mockPosts(channel, sort, page);
       }
       rethrow;
+    }
+  }
+
+  static Future<(bool, String)> createPost({
+    required String channel,
+    required String content,
+  }) async {
+    try {
+      final type = _mapChannelToType(channel);
+      final uri = Uri.parse('$baseUrl/v1/community/create');
+      final res = await http.post(
+        uri,
+        headers: _authHeaders(),
+        body: {
+          'post_type': type.isEmpty ? 'daily' : type,
+          'post_content': content,
+          'content': content,
+        },
+      ).timeout(_timeout);
+      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final ok = (json['code'] ?? 0) == 1;
+      return (ok, (json['msg'] ?? (ok ? '发布成功' : '发布失败')).toString());
+    } catch (e) {
+      return (false, '网络错误：$e');
     }
   }
 
@@ -370,21 +449,36 @@ class _CommunityPageState extends State<CommunityPage> {
           ],
         ),
       ),
-      floatingActionButton: Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF5C644),
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFF5C644).withOpacity(0.4),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+      floatingActionButton: GestureDetector(
+        onTap: () async {
+          final ok = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PublishPostPage(
+                initialChannel: _channels[_selectedChannelIndex] == '推荐' ? '日常' : _channels[_selectedChannelIndex],
+              ),
             ),
-          ],
+          );
+          if (ok == true) {
+            _loadPosts(refresh: true);
+          }
+        },
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5C644),
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFF5C644).withOpacity(0.4),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: const Icon(Icons.add, color: Colors.white, size: 28),
         ),
-        child: const Icon(Icons.add, color: Colors.white, size: 28),
       ),
     );
   }
@@ -759,6 +853,126 @@ class _CommunityPageState extends State<CommunityPage> {
           style: const TextStyle(fontSize: 13, color: Color(0xFF666666)),
         ),
       ],
+    );
+  }
+}
+
+// ============================================================================
+// 4. 发布帖子页面
+// ============================================================================
+
+class PublishPostPage extends StatefulWidget {
+  final String initialChannel;
+  const PublishPostPage({super.key, this.initialChannel = '日常'});
+
+  @override
+  State<PublishPostPage> createState() => _PublishPostPageState();
+}
+
+class _PublishPostPageState extends State<PublishPostPage> {
+  final TextEditingController _contentCtrl = TextEditingController();
+  late String _channel;
+  bool _submitting = false;
+
+  final List<String> _channels = ['日常', '分享', '求书'];
+
+  @override
+  void initState() {
+    super.initState();
+    _channel = _channels.contains(widget.initialChannel) ? widget.initialChannel : '日常';
+  }
+
+  @override
+  void dispose() {
+    _contentCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final content = _contentCtrl.text.trim();
+    if (content.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请输入内容')));
+      return;
+    }
+    setState(() => _submitting = true);
+    final (ok, msg) = await CommunityApiService.createPost(channel: _channel, content: content);
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    if (ok) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close, color: Color(0xFF222222)),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('发布帖子', style: TextStyle(color: Color(0xFF222222), fontSize: 17, fontWeight: FontWeight.w700)),
+        centerTitle: true,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12, top: 10, bottom: 10),
+            child: ElevatedButton(
+              onPressed: _submitting ? null : _submit,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFF5C644),
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              child: _submitting
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('发布', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 10,
+              children: _channels.map((c) {
+                final selected = c == _channel;
+                return ChoiceChip(
+                  label: Text(c),
+                  selected: selected,
+                  selectedColor: const Color(0xFFFFF3C4),
+                  onSelected: (_) => setState(() => _channel = c),
+                  labelStyle: TextStyle(
+                    color: selected ? const Color(0xFFD4A024) : const Color(0xFF666666),
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                  side: BorderSide(color: selected ? const Color(0xFFF0D078) : const Color(0xFFE5E5E5)),
+                  backgroundColor: Colors.white,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: TextField(
+                controller: _contentCtrl,
+                maxLines: null,
+                expands: true,
+                textAlignVertical: TextAlignVertical.top,
+                decoration: const InputDecoration(
+                  hintText: '分享你的想法、求书或日常...',
+                  hintStyle: TextStyle(color: Color(0xFFBBBBBB)),
+                  border: InputBorder.none,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
