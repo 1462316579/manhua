@@ -1297,28 +1297,35 @@ class _UserHomePageState extends State<UserHomePage> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    if (widget.profile.avatar.trim().isNotEmpty) ...[
-                      () {
-                        final url = widget.profile.avatar.trim();
-                        final resolved = url.startsWith('http://') || url.startsWith('https://')
-                            ? url
-                            : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
-                        return Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+                    () {
+                      final url = widget.profile.avatar.trim();
+                      if (url.isEmpty) {
+                        return const _CartoonAvatar(size: 64);
+                      }
+                      final resolved = url.startsWith('http://') || url.startsWith('https://')
+                          ? url
+                          : (url.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$url' : '${ApiConfig.baseUrl}/$url');
+                      return Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+                        ),
+                        child: ClipOval(
+                          child: Image.network(
+                            resolved,
+                            width: 64,
+                            height: 64,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, __, ___) => const _CartoonAvatar(size: 64),
                           ),
-                          child: ClipOval(
-                            child: Image.network(resolved, width: 64, height: 64, fit: BoxFit.cover, gaplessPlayback: true,
-                              errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                          ),
-                        );
-                      }(),
-                      const SizedBox(height: 10),
-                    ],
+                        ),
+                      );
+                    }(),
+                    const SizedBox(height: 10),
                     Text(
                       widget.profile.nickname,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
