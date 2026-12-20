@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_config.dart';
 import 'auth_service.dart';
@@ -234,6 +235,7 @@ class _MinePageState extends State<MinePage> {
   bool _loading = true;
   String _appVersion = '';
   String _defaultAvatar = '';
+  int _unreadCount = 0;
 
   @override
   void initState() {
@@ -241,6 +243,7 @@ class _MinePageState extends State<MinePage> {
     _loadProfile();
     _loadAppVersion();
     _loadAppConfig();
+    _loadUnreadCount();
   }
 
   Future<void> _loadAppConfig() async {
@@ -256,6 +259,43 @@ class _MinePageState extends State<MinePage> {
         setState(() => _defaultAvatar = portrait);
       }
     } catch (_) {}
+  }
+
+  Future<void> _loadUnreadCount() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastReadTs = prefs.getInt('msg_last_read_ts') ?? 0;
+      final headers = <String, String>{};
+      final token = ApiConfig.authToken;
+      if (token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
+      int count = 0;
+      for (final type in ['reply', 'like']) {
+        final res = await http.get(
+          Uri.parse('${ApiConfig.baseUrl}/v1/user/messages?type=$type&page=1&limit=50'),
+          headers: headers,
+        ).timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200) continue;
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final data = (json['data'] ?? {}) as Map;
+        final list = (data['list'] as List? ?? []);
+        for (final e in list) {
+          if (e is! Map) continue;
+          final tsRaw = e['create_time'] ?? e['comment_time'] ?? 0;
+          final ts = tsRaw is int ? tsRaw : int.tryParse('$tsRaw') ?? 0;
+          if (ts > lastReadTs) count++;
+        }
+      }
+      if (!mounted) return;
+      setState(() => _unreadCount = count);
+    } catch (_) {}
+  }
+
+  Future<void> _markMessagesReadLocal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('msg_last_read_ts', DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    } catch (_) {}
+    if (mounted) setState(() => _unreadCount = 0);
   }
 
   Future<void> _loadAppVersion() async {
@@ -487,8 +527,9 @@ class _MinePageState extends State<MinePage> {
                         Navigator.push(context, MaterialPageRoute(builder: (_) => const TaskCenterPage()));
                       }),
                       _buildDivider(dividerColor),
-                      _buildMenuItem('我的消息', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMessagesPage()));
+                      _buildMenuItem('我的消息', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, badgeCount: _unreadCount, onTap: () async {
+                        await Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMessagesPage()));
+                        await _markMessagesReadLocal();
                       }),
                       _buildDivider(dividerColor),
                       _buildMenuItem('意见反馈', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
@@ -593,6 +634,7 @@ class _MinePageState extends State<MinePage> {
     required Color subColor,
     required Color arrowColor,
     String? trailingText,
+    int badgeCount = 0,
     VoidCallback? onTap,
   }) {
     return InkWell(
@@ -607,9 +649,31 @@ class _MinePageState extends State<MinePage> {
               Text(trailingText, style: TextStyle(fontSize: 14, color: subColor)),
               const SizedBox(width: 6),
             ],
+            if (badgeCount > 0) ...[
+              _buildUnreadBadge(badgeCount),
+              const SizedBox(width: 8),
+            ],
             Icon(Icons.chevron_right, size: 19, color: arrowColor),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildUnreadBadge(int count) {
+    final text = count > 99 ? '99+' : '$count';
+    return Container(
+      height: 20,
+      constraints: const BoxConstraints(minWidth: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE5534B),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        text,
+        style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.0),
       ),
     );
   }
