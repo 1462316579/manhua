@@ -216,7 +216,7 @@ class UserApiService {
       rethrow;
     }
   }
-}}
+}
 
 
 // ============================================================================
@@ -589,7 +589,7 @@ class _MinePageState extends State<MinePage> {
   }
 
   Future<void> _pickAndUploadAvatar() async {
-    if (!_isLoggedIn) {
+    if (ApiConfig.authToken.isEmpty) {
       _showLoginDialog();
       return;
     }
@@ -1357,10 +1357,11 @@ class _UserHomePageState extends State<UserHomePage> {
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          // 下半部分白色圆角内容区
+        ),
+        // 下半部分白色圆角内容区
           Positioned.fill(
             top: 255,
             child: Container(
@@ -1530,8 +1531,13 @@ class _UserHomePageState extends State<UserHomePage> {
                         final name = (item['name'] ?? item['title'] ?? '漫单').toString();
                         final desc = (item['description'] ?? item['intro'] ?? '').toString();
                         final id = (item['id'] ?? '').toString();
+                        final cover = (item['cover'] ?? item['pic'] ?? '').toString().trim();
+                        final views = int.tryParse('${item['views'] ?? 0}') ?? 0;
+                        final coverUrl = cover.isEmpty
+                            ? ''
+                            : (cover.startsWith('http') ? cover : (cover.startsWith('/') ? '${Uri.parse(ApiConfig.baseUrl).origin}$cover' : '${ApiConfig.baseUrl}/$cover'));
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.only(bottom: 16),
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () async {
@@ -1546,24 +1552,95 @@ class _UserHomePageState extends State<UserHomePage> {
                             },
                             child: Row(
                               children: [
-                                Container(
-                                  width: 62,
-                                  height: 62,
-                                  decoration: BoxDecoration(color: const Color(0xFFF5F5F5), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFEDEDED))),
-                                  child: const Icon(Icons.menu_book_rounded, color: Color(0xFFBDBDBD), size: 28),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: SizedBox(
+                                    width: 58,
+                                    height: 66,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (coverUrl.isNotEmpty)
+                                          Image.network(coverUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFFEEEEEE), child: const Icon(Icons.menu_book_rounded, color: Color(0xFFBDBDBD), size: 24)))
+                                        else
+                                          Container(color: const Color(0xFFEEEEEE), child: const Icon(Icons.menu_book_rounded, color: Color(0xFFBDBDBD), size: 24)),
+                                        Positioned(
+                                          left: 0,
+                                          right: 0,
+                                          bottom: 0,
+                                          child: Container(
+                                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 3),
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: Alignment.bottomCenter,
+                                                end: Alignment.topCenter,
+                                                colors: [Colors.black.withOpacity(0.55), Colors.transparent],
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                const Icon(Icons.visibility_outlined, size: 10, color: Colors.white),
+                                                const SizedBox(width: 2),
+                                                Text('$views', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                                const SizedBox(width: 14),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF222222))),
-                                      const SizedBox(height: 4),
-                                      Text(desc.isEmpty ? '暂无简介' : desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: Color(0xFF999999))),
+                                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Color(0xFF222222))),
+                                      const SizedBox(height: 5),
+                                      Text(desc.isEmpty ? '暂无简介' : desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFF888888))),
                                     ],
                                   ),
                                 ),
-                                const Icon(Icons.chevron_right, color: Color(0xFFCCCCCC), size: 20),
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () async {
+                                    final action = await showModalBottomSheet<String>(
+                                      context: context,
+                                      backgroundColor: Colors.white,
+                                      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
+                                      builder: (ctx) => SafeArea(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            ListTile(
+                                              leading: const Icon(Icons.delete_outline, color: Color(0xFFE04F4F)),
+                                              title: const Text('删除漫单', style: TextStyle(color: Color(0xFFE04F4F))),
+                                              onTap: () => Navigator.pop(ctx, 'delete'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                    if (action == 'delete') {
+                                      final res = await http.post(
+                                        Uri.parse('${ApiConfig.baseUrl}/v1/user/booklist/delete'),
+                                        headers: {'Authorization': 'Bearer ${ApiConfig.authToken}'},
+                                        body: {'id': id, 'booklist_id': id},
+                                      ).timeout(const Duration(seconds: 8));
+                                      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+                                      if ((json['code'] ?? 0) == 1 && mounted) {
+                                        _loadedBooklists = false;
+                                        _loadMyBooklists();
+                                      } else if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((json['msg'] ?? '删除失败').toString())));
+                                      }
+                                    }
+                                  },
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(4),
+                                    child: Icon(Icons.more_vert, size: 20, color: Color(0xFF888888)),
+                                  ),
+                                ),
                               ],
                             ),
                           ),

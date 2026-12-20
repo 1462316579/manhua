@@ -31,9 +31,10 @@ class BookListDetailData {
   final int views;
   final bool isPublic;
   final String? coverComicId;
+  final String cover;
   final List<BookListComic> comics;
 
-  BookListDetailData({required this.id, required this.name, required this.description, required this.statusText, required this.views, required this.isPublic, required this.coverComicId, required this.comics});
+  BookListDetailData({required this.id, required this.name, required this.description, required this.statusText, required this.views, required this.isPublic, required this.coverComicId, required this.cover, required this.comics});
 
   factory BookListDetailData.fromJson(Map<String, dynamic> json) {
     final comicsRaw = (json['comics'] as List? ?? json['items'] as List? ?? []);
@@ -46,6 +47,7 @@ class BookListDetailData {
       views: int.tryParse('${json['views'] ?? 0}') ?? 0,
       isPublic: (json['is_public'] ?? json['isPublic'] ?? 1).toString() != '0',
       coverComicId: coverComicIdRaw.isEmpty || coverComicIdRaw == '0' ? null : coverComicIdRaw,
+      cover: (json['cover'] ?? json['pic'] ?? '').toString(),
       comics: comicsRaw.whereType<Map>().map((e) => BookListComic.fromJson(Map<String, dynamic>.from(e))).toList(),
     );
   }
@@ -100,23 +102,8 @@ class BookListDetailApiService {
     }
   }
 
-  static Future<(bool, String)> addComics(String bookListId, List<SimpleComic> comics) async {
-    try {
-      final ids = comics.map((e) => e.id).where((e) => e.isNotEmpty).join(',');
-      final items = jsonEncode(comics.map((e) => {'id': e.id, 'title': e.title, 'cover': e.cover}).toList());
-      final res = await http.post(
-        Uri.parse('$baseUrl/v1/user/booklist/add_comics'),
-        headers: authHeaders(),
-        body: {'id': bookListId, 'booklist_id': bookListId, 'manga_ids': ids, 'comic_ids': ids, 'items': items},
-      ).timeout(_timeout);
-      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-      final ok = (json['code'] ?? 0) == 1;
-      return (ok, (json['msg'] ?? (ok ? '添加成功' : '添加失败')).toString());
-    } catch (e) {
-      return (false, '添加失败：$e');
-    }
-  }
 }
+
 
 class BookListDetailPage extends StatefulWidget {
   final String bookListId;
@@ -155,6 +142,17 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
       if (!mounted) return;
       setState(() { _loading = false; _error = '加载失败'; });
     }
+  }
+
+  String? get _currentCoverUrl {
+    final d = _detail;
+    if (d == null) return null;
+    if (d.cover.isNotEmpty) return d.cover;
+    if (d.coverComicId == null) return null;
+    for (final c in d.comics) {
+      if (c.id == d.coverComicId) return c.cover;
+    }
+    return null;
   }
 
   void _toggleMoreMenu() {
@@ -275,7 +273,7 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       if (ok) {
         setState(() {
-          _detail = BookListDetailData(id: _detail!.id, name: _detail!.name, description: _detail!.description, statusText: _detail!.statusText, views: _detail!.views, isPublic: _detail!.isPublic, coverComicId: _detail!.coverComicId, comics: sorted);
+          _detail = BookListDetailData(id: _detail!.id, name: _detail!.name, description: _detail!.description, statusText: _detail!.statusText, views: _detail!.views, isPublic: _detail!.isPublic, coverComicId: _detail!.coverComicId, cover: _detail!.cover, comics: sorted);
         });
       }
     }
@@ -306,7 +304,15 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
               ? Center(child: Text(_error.isNotEmpty ? _error : '加载失败', style: const TextStyle(color: Colors.white)))
               : Stack(
                   children: [
-                    Container(height: 290, width: double.infinity, color: const Color(0xFFA6A6A6), child: CustomPaint(painter: _BigEggBackgroundPainter())),
+                    if (_currentCoverUrl != null)
+                      Container(
+                        height: 290,
+                        width: double.infinity,
+                        decoration: BoxDecoration(image: DecorationImage(image: NetworkImage(_currentCoverUrl!), fit: BoxFit.cover)),
+                        child: Container(color: Colors.black.withOpacity(0.42)),
+                      )
+                    else
+                      Container(height: 290, width: double.infinity, color: const Color(0xFFA6A6A6), child: CustomPaint(painter: _BigEggBackgroundPainter())),
                     Positioned(
                       top: 0, left: 0, right: 0, height: 260,
                       child: SafeArea(
@@ -405,6 +411,7 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
   }
 
   Widget _buildSquareCover(int views) {
+    final coverUrl = _currentCoverUrl;
     return Container(
       width: 72, height: 72,
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
@@ -412,12 +419,15 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Center(child: CustomPaint(size: const Size(46, 38), painter: _MiniEggPainter())),
+          if (coverUrl != null && coverUrl.isNotEmpty)
+            Image.network(coverUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Center(child: CustomPaint(size: const Size(46, 38), painter: _MiniEggPainter())))
+          else
+            Center(child: CustomPaint(size: const Size(46, 38), painter: _MiniEggPainter())),
           Positioned(
             left: 0, right: 0, bottom: 0,
             child: Container(
               height: 22, padding: const EdgeInsets.symmetric(horizontal: 5),
-              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.35), Colors.transparent])),
+              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.45), Colors.transparent])),
               child: Row(children: [const Icon(Icons.visibility_outlined, size: 12, color: Colors.white), const SizedBox(width: 3), Text('$views', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600))]),
             ),
           ),

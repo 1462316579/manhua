@@ -244,14 +244,16 @@ class _EditBookListPageState extends State<EditBookListPage> {
                       ? Image.network(comic.cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFFEEEEEE)))
                       : Container(color: const Color(0xFFEEEEEE)),
                   if (isSelected)
-                    Positioned(
-                      right: 4,
-                      top: 4,
+                    Center(
                       child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: const BoxDecoration(color: Color(0xFFF5C644), shape: BoxShape.circle),
-                        child: const Icon(Icons.check, size: 12, color: Colors.white),
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.9),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(Icons.check, size: 18, color: Color(0xFF222222)),
                       ),
                     ),
                 ],
