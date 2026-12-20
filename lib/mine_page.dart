@@ -263,11 +263,33 @@ class _MinePageState extends State<MinePage> {
 
   Future<void> _loadUnreadCount() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final lastReadTs = prefs.getInt('msg_last_read_ts') ?? 0;
       final headers = <String, String>{};
       final token = ApiConfig.authToken;
-      if (token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
+      if (token.isEmpty) {
+        if (mounted) setState(() => _unreadCount = 0);
+        return;
+      }
+      headers['Authorization'] = 'Bearer $token';
+
+      // 优先使用后端未读数接口
+      try {
+        final res = await http.get(
+          Uri.parse('${ApiConfig.baseUrl}/v1/user/messages/unread-count'),
+          headers: headers,
+        ).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+          final data = (json['data'] ?? {}) as Map;
+          final c = int.tryParse('${data['count'] ?? data['unread_count'] ?? 0}') ?? 0;
+          if (!mounted) return;
+          setState(() => _unreadCount = c);
+          return;
+        }
+      } catch (_) {}
+
+      // 兜底：按消息时间与本地已读时间戳计算
+      final prefs = await SharedPreferences.getInstance();
+      final lastReadTs = prefs.getInt('msg_last_read_ts') ?? 0;
       int count = 0;
       for (final type in ['reply', 'like']) {
         final res = await http.get(
@@ -294,6 +316,15 @@ class _MinePageState extends State<MinePage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('msg_last_read_ts', DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    } catch (_) {}
+    try {
+      final token = ApiConfig.authToken;
+      if (token.isNotEmpty) {
+        await http.post(
+          Uri.parse('${ApiConfig.baseUrl}/v1/user/messages/read-all'),
+          headers: {'Authorization': 'Bearer $token'},
+        ).timeout(const Duration(seconds: 8));
+      }
     } catch (_) {}
     if (mounted) setState(() => _unreadCount = 0);
   }
