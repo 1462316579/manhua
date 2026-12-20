@@ -1551,7 +1551,7 @@ class _CategoryPageState extends State<CategoryPage> {
               style: TextStyle(
                 fontSize: 14.5,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? const Color(0xFFD4A024) : const Color(0xFF222222),
+                color: isSelected ? const Color(0xFFD4A024) : (Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF222222)),
               ),
             ),
           ),
@@ -1585,7 +1585,7 @@ class _CategoryPageState extends State<CategoryPage> {
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  color: isSelected ? const Color(0xFFD4A024) : const Color(0xFF222222),
+                  color: isSelected ? const Color(0xFFD4A024) : (Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF222222)),
                 ),
               ),
             ),
