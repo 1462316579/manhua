@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'add_comic_to_booklist_page.dart';
+import 'edit_booklist_page.dart';
 
 class BookListComic {
   final String id;
@@ -25,19 +26,26 @@ class BookListComic {
 class BookListDetailData {
   final String id;
   final String name;
+  final String description;
   final String statusText;
   final int views;
+  final bool isPublic;
+  final String? coverComicId;
   final List<BookListComic> comics;
 
-  BookListDetailData({required this.id, required this.name, required this.statusText, required this.views, required this.comics});
+  BookListDetailData({required this.id, required this.name, required this.description, required this.statusText, required this.views, required this.isPublic, required this.coverComicId, required this.comics});
 
   factory BookListDetailData.fromJson(Map<String, dynamic> json) {
     final comicsRaw = (json['comics'] as List? ?? json['items'] as List? ?? []);
+    final coverComicIdRaw = (json['cover_comic_id'] ?? json['coverComicId'] ?? '').toString();
     return BookListDetailData(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? json['title'] ?? '漫单').toString(),
+      description: (json['description'] ?? json['intro'] ?? '').toString(),
       statusText: (json['statusText'] ?? json['status_text'] ?? '审核中').toString(),
       views: int.tryParse('${json['views'] ?? 0}') ?? 0,
+      isPublic: (json['is_public'] ?? json['isPublic'] ?? 1).toString() != '0',
+      coverComicId: coverComicIdRaw.isEmpty || coverComicIdRaw == '0' ? null : coverComicIdRaw,
       comics: comicsRaw.whereType<Map>().map((e) => BookListComic.fromJson(Map<String, dynamic>.from(e))).toList(),
     );
   }
@@ -175,7 +183,7 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _buildMenuItem(icon: Icons.edit_outlined, label: '编辑', color: const Color(0xFF222222), onTap: () { _closeMenu(); _showEditDialog(); }),
+                      _buildMenuItem(icon: Icons.edit_outlined, label: '编辑', color: const Color(0xFF222222), onTap: () async { _closeMenu(); await _openEditPage(); }),
                       _buildMenuItem(icon: Icons.grid_view, label: '排序', color: const Color(0xFF222222), onTap: () { _closeMenu(); _openSortSheet(); }),
                       _buildMenuItem(icon: Icons.delete_outline, label: '删除', color: const Color(0xFFE04F4F), onTap: () async { _closeMenu(); await _deleteBookList(); }),
                     ],
@@ -210,42 +218,23 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
     );
   }
 
-  Future<void> _showEditDialog() async {
+  Future<void> _openEditPage() async {
     if (_detail == null) return;
-    final nameCtrl = TextEditingController(text: _detail!.name);
-    final descCtrl = TextEditingController(text: '');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('编辑漫单'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: '名称')),
-            TextField(controller: descCtrl, decoration: const InputDecoration(labelText: '简介（选填）')),
-          ],
+    final updated = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditBookListPage(
+          bookListId: widget.bookListId,
+          initialName: _detail!.name,
+          initialDesc: _detail!.description,
+          initialPublic: _detail!.isPublic,
+          comics: _detail!.comics,
+          initialCoverComicId: _detail!.coverComicId,
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
-        ],
       ),
     );
-    if (ok != true) return;
-    try {
-      final res = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/v1/user/booklist/update'),
-        headers: BookListDetailApiService.authHeaders(),
-        body: {'id': widget.bookListId, 'booklist_id': widget.bookListId, 'name': nameCtrl.text.trim(), 'description': descCtrl.text.trim()},
-      ).timeout(const Duration(seconds: 8));
-      final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-      if ((json['code'] ?? 0) == 1) {
-        await _loadDetail();
-      } else {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((json['msg'] ?? '保存失败').toString())));
-      }
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('保存失败')));
+    if (updated != null && mounted) {
+      await _loadDetail();
     }
   }
 
@@ -286,7 +275,7 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       if (ok) {
         setState(() {
-          _detail = BookListDetailData(id: _detail!.id, name: _detail!.name, statusText: _detail!.statusText, views: _detail!.views, comics: sorted);
+          _detail = BookListDetailData(id: _detail!.id, name: _detail!.name, description: _detail!.description, statusText: _detail!.statusText, views: _detail!.views, isPublic: _detail!.isPublic, coverComicId: _detail!.coverComicId, comics: sorted);
         });
       }
     }
@@ -355,7 +344,7 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
                                       children: [
                                         Text(_detail!.name, style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800, color: Colors.white)),
                                         const SizedBox(height: 8),
-                                        Text(_detail!.statusText, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: Colors.white70)),
+                                        Text(_detail!.description.isNotEmpty ? _detail!.description : _detail!.statusText, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: Colors.white70)),
                                       ],
                                     ),
                                   ),
