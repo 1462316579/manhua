@@ -151,6 +151,8 @@ class _MyMessagesPageState extends State<MyMessagesPage> {
   List<UserMessageItem> _messages = [];
   bool _loading = true;
   String _error = '';
+  bool _allReadMarked = false;
+  final Set<String> _readIds = {};
 
   @override
   void initState() {
@@ -163,6 +165,11 @@ class _MyMessagesPageState extends State<MyMessagesPage> {
     try {
       final list = await MessageApiService.fetchMessages(_tabs[_selectedTabIndex]);
       if (!mounted) return;
+      for (final item in list) {
+        if (_allReadMarked || _readIds.contains(item.id)) {
+          item.isRead = true;
+        }
+      }
       setState(() { _messages = list; _loading = false; });
     } catch (e) {
       if (!mounted) return;
@@ -171,13 +178,14 @@ class _MyMessagesPageState extends State<MyMessagesPage> {
   }
 
   Future<void> _markAllRead() async {
-    await MessageApiService.markAllRead();
-    if (!mounted) return;
     setState(() {
+      _allReadMarked = true;
       for (final item in _messages) {
         item.isRead = true;
+        _readIds.add(item.id);
       }
     });
+    await MessageApiService.markAllRead();
   }
 
   @override
@@ -314,7 +322,10 @@ class _MyMessagesPageState extends State<MyMessagesPage> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        setState(() => item.isRead = true);
+        setState(() {
+          item.isRead = true;
+          _readIds.add(item.id);
+        });
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
