@@ -144,16 +144,16 @@ class HomeData {
 }
 
 class CategoryMeta {
-  final List<String> genres;
-  final List<String> regions;
+  final List<String> genres; // 漫画分类（type）
+  final List<String> classes; // 扩展分类（manga_class）
   final List<String> statuses;
 
-  CategoryMeta({required this.genres, required this.regions, required this.statuses});
+  CategoryMeta({required this.genres, required this.classes, required this.statuses});
 
   factory CategoryMeta.fromJson(Map<String, dynamic> json) {
     return CategoryMeta(
       genres: List<String>.from(json['genres'] ?? []),
-      regions: List<String>.from(json['regions'] ?? []),
+      classes: List<String>.from(json['classes'] ?? []),
       statuses: List<String>.from(json['statuses'] ?? []),
     );
   }
@@ -360,15 +360,15 @@ class ApiService {
         }
       }
 
-      // 分类页显示：顶级分类 + 扩展分类（manga_class 标签）
-      final genres = <String>['全部', ...typeNames, ...classSet.where((c) => !typeNames.contains(c))];
-      final regions = ['全部', ...regionsSet];
+      // 顶部：漫画分类（type）；下面：扩展分类（manga_class）
+      final genres = <String>['全部', ...typeNames];
+      final classes = <String>['全部', ...classSet.where((c) => !typeNames.contains(c))];
       final statuses = ['全部', ...(statusesSet.isEmpty ? <String>{} : statusesSet)];
 
-      if (genres.length <= 1 && regions.length <= 1) {
-        throw Exception('empty meta');
+      if (genres.length <= 1 && classes.length <= 1) {
+        // 后端暂无分类数据时，至少显示全部+状态，不用假数据
       }
-      return CategoryMeta(genres: genres, regions: regions, statuses: statuses.isEmpty ? ['全部'] : statuses);
+      return CategoryMeta(genres: genres, classes: classes, statuses: statuses.isEmpty ? ['全部'] : statuses);
     } catch (e) {
       if (enableMockFallback) return _mockCategoryMeta();
       rethrow;
@@ -378,7 +378,7 @@ class ApiService {
   // 获取分类漫画列表（兼容线上后端：优先 classify，必要时客户端过滤）
   static Future<ComicListResponse> fetchCategoryComics({
     required String genre,
-    required String region,
+    required String classTag,
     required String status,
     int page = 1,
     int pageSize = 12,
@@ -401,52 +401,25 @@ class ApiService {
       } catch (_) {}
 
       final isTypeGenre = genre != '全部' && typeId.isNotEmpty;
-      final isClassGenre = genre != '全部' && !isTypeGenre; // manga_class 标签
+      final hasClassFilter = classTag != '全部' && classTag.isNotEmpty;
+      final hasStatusFilter = status != '全部' && status.isNotEmpty;
 
-      List<ComicItem> list = [];
-      bool hasMore = false;
-
-      if (isTypeGenre) {
-        // 顶级分类（国漫/韩漫/日漫）用 classify 接口，后端支持 type_id
-        final res = await http.get(_uri('/v1/classify', {
-          'type_id': typeId,
-          'page': '$page',
-          'limit': '$pageSize',
-        })).timeout(_timeout);
-        if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        list = _mapComicList(json['list']);
-        final pageCount = int.tryParse('${json['pages'] ?? json['pagecount'] ?? 0}') ?? 0;
-        final curPage = int.tryParse('${json['page'] ?? page}') ?? page;
-        final total = int.tryParse('${json['total'] ?? 0}') ?? 0;
-        hasMore = pageCount > 0 ? curPage < pageCount : (total > page * pageSize);
-      } else {
-        // 扩展分类（manga_class 标签）或“全部”：拉列表后客户端过滤
-        final fetchPage = isClassGenre ? 1 : page;
-        final fetchLimit = isClassGenre ? 100 : pageSize;
-        final res = await http.get(_uri('/manga/get_list', {
-          'page': '$fetchPage',
-          'limit': '$fetchLimit',
-        })).timeout(_timeout);
-        if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        final rawList = (json['list'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-
-        bool match(Map<String, dynamic> m) {
-          if (isClassGenre) {
-            final cls = (m['manga_class'] ?? m['vod_class'] ?? '').toString();
-            final parts = cls.split(RegExp(r'[,，/| ]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
-            if (!parts.contains(genre)) return false;
-          }
-          if (region != '全部') {
-            final area = (m['manga_area'] ?? m['area'] ?? '').toString();
-            final parts = area.split(RegExp(r'[,，/| ]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
-            if (parts.isNotEmpty && !parts.contains(region)) return false;
-          }
-          if (status != '全部') {
-            final remarks = (m['manga_remarks'] ?? '').toString();
-            final serial = (m['manga_serial'] ?? '').toString();
-            final st = (m['manga_status'] ?? '').toString();
+      bool match(Map<String, dynamic> m) {
+        if (isTypeGenre) {
+          final tid = (m['type_id'] ?? m['vod_type_id'] ?? '').toString();
+          if (tid.isNotEmpty && tid != typeId) return false;
+        }
+        if (hasClassFilter) {
+          final cls = (m['manga_class'] ?? m['vod_class'] ?? '').toString();
+          final parts = cls.split(RegExp(r'[,，/| ]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+          if (!parts.contains(classTag)) return false;
+        }
+        if (hasStatusFilter) {
+          final remarks = (m['manga_remarks'] ?? m['vod_remarks'] ?? '').toString();
+          final serial = (m['manga_serial'] ?? m['vod_serial'] ?? '').toString();
+          final st = (m['manga_status'] ?? m['vod_status'] ?? '').toString();
+          final hasStatusInfo = remarks.isNotEmpty || serial.isNotEmpty || st.isNotEmpty;
+          if (hasStatusInfo) {
             final isSerial = remarks.contains('连载') || remarks.contains('更新') || serial == '1' || st == '1';
             final isEnd = remarks.contains('完结') || remarks.contains('全') || serial == '0' || st == '0';
             if (status == '连载中' || status == '连载') {
@@ -455,72 +428,56 @@ class ApiService {
               if (!isEnd) return false;
             }
           }
-          return true;
+          // 字段缺失时不强行过滤，避免误判为空
         }
-
-        final filtered = rawList.where(match).toList();
-        if (isClassGenre) {
-          final start = (page - 1) * pageSize;
-          final end = start + pageSize;
-          final pageItems = start >= filtered.length ? <Map<String, dynamic>>[] : filtered.sublist(start, end > filtered.length ? filtered.length : end);
-          list = _mapComicList(pageItems);
-          hasMore = end < filtered.length;
-        } else {
-          // "全部"（可带地区/状态筛选）
-          if (region != '全部' || status != '全部') {
-            final start = (page - 1) * pageSize;
-            final end = start + pageSize;
-            final pageItems = start >= filtered.length ? <Map<String, dynamic>>[] : filtered.sublist(start, end > filtered.length ? filtered.length : end);
-            list = _mapComicList(pageItems);
-            hasMore = end < filtered.length;
-          } else {
-            list = _mapComicList(rawList);
-            final pageCount = int.tryParse('${json['pagecount'] ?? 0}') ?? 0;
-            final curPage = int.tryParse('${json['page'] ?? page}') ?? page;
-            hasMore = pageCount > 0 ? curPage < pageCount : list.length >= pageSize;
-          }
-        }
+        return true;
       }
 
-      // classify 结果也可能需要按地区/状态客户端过滤（后端不支持）
-      if (isTypeGenre && (region != '全部' || status != '全部')) {
-        // 重新拉取更多并过滤（简单处理）
+      List<ComicItem> list = [];
+      bool hasMore = false;
+
+      if (isTypeGenre) {
+        // 顶级分类：优先 classify；因线上接口可能忽略 type_id，必须客户端按 type_id 过滤
+        final needClientFilter = true; // classify 在 2026.homes 上会忽略 type_id，保险起见始终过滤
         final res = await http.get(_uri('/v1/classify', {
           'type_id': typeId,
-          'page': '1',
-          'limit': '100',
+          'page': needClientFilter ? '1' : '$page',
+          'limit': needClientFilter ? '100' : '$pageSize',
         })).timeout(_timeout);
-        if (res.statusCode == 200) {
-          final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-          final rawList = (json['list'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-          bool match(Map<String, dynamic> m) {
-            if (region != '全部') {
-              final area = (m['manga_area'] ?? m['area'] ?? m['vod_area'] ?? '').toString();
-              final parts = area.split(RegExp(r'[,，/| ]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
-              if (parts.isNotEmpty && !parts.contains(region)) return false;
-              if (parts.isEmpty) return false; // 有筛选条件但数据无地区字段时不误显示
-            }
-            if (status != '全部') {
-              final remarks = (m['manga_remarks'] ?? m['vod_remarks'] ?? '').toString();
-              final serial = (m['manga_serial'] ?? m['vod_serial'] ?? '').toString();
-              final st = (m['manga_status'] ?? m['vod_status'] ?? '').toString();
-              final hasStatusInfo = remarks.isNotEmpty || serial.isNotEmpty || st.isNotEmpty;
-              if (hasStatusInfo) {
-                final isSerial = remarks.contains('连载') || remarks.contains('更新') || serial == '1' || st == '1';
-                final isEnd = remarks.contains('完结') || remarks.contains('全') || serial == '0' || st == '0';
-                if (status == '连载中' || status == '连载') { if (!isSerial) return false; }
-                else if (status == '已完结' || status == '完结') { if (!isEnd) return false; }
-              }
-              // 字段缺失时不强行过滤，避免误判为空
-            }
-            return true;
-          }
+        if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final rawList = (json['list'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        final filtered = rawList.where(match).toList();
+        final start = (page - 1) * pageSize;
+        final end = start + pageSize;
+        final pageItems = start >= filtered.length ? <Map<String, dynamic>>[] : filtered.sublist(start, end > filtered.length ? filtered.length : end);
+        list = _mapComicList(pageItems);
+        hasMore = end < filtered.length;
+      } else {
+        // 全部分类：可叠加扩展分类/状态筛选
+        final needClientFilter = hasClassFilter || hasStatusFilter;
+        final fetchPage = needClientFilter ? 1 : page;
+        final fetchLimit = needClientFilter ? 100 : pageSize;
+        final res = await http.get(_uri('/manga/get_list', {
+          'page': '$fetchPage',
+          'limit': '$fetchLimit',
+        })).timeout(_timeout);
+        if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+        final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final rawList = (json['list'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+
+        if (needClientFilter) {
           final filtered = rawList.where(match).toList();
           final start = (page - 1) * pageSize;
           final end = start + pageSize;
           final pageItems = start >= filtered.length ? <Map<String, dynamic>>[] : filtered.sublist(start, end > filtered.length ? filtered.length : end);
           list = _mapComicList(pageItems);
           hasMore = end < filtered.length;
+        } else {
+          list = _mapComicList(rawList);
+          final pageCount = int.tryParse('${json['pagecount'] ?? 0}') ?? 0;
+          final curPage = int.tryParse('${json['page'] ?? page}') ?? page;
+          hasMore = pageCount > 0 ? curPage < pageCount : list.length >= pageSize;
         }
       }
 
@@ -528,7 +485,7 @@ class ApiService {
     } catch (e) {
       if (enableMockFallback) {
         await Future.delayed(const Duration(milliseconds: 300));
-        return _mockComics(genre, region, status, page);
+        return _mockComics(genre, classTag, status, page);
       }
       rethrow;
     }
@@ -566,18 +523,18 @@ class ApiService {
 
   static CategoryMeta _mockCategoryMeta() {
     return CategoryMeta(
-      genres: [
+      genres: ['全部', '日漫', '韩漫', '国漫'],
+      classes: [
         '全部', '热血', '格斗', '武侠', '魔幻',
         '魔法', '冒险', '爱情', '搞笑', '校园',
         '科幻', '后宫', '励志', '职场', '美食',
         '社会', '黑道', '战争', '历史'
       ],
-      regions: ['全部', '国漫', '日漫', '韩漫', '美漫'],
-      statuses: ['全部', '连载', '完结'],
+      statuses: ['全部', '连载中', '已完结'],
     );
   }
 
-  static ComicListResponse _mockComics(String genre, String region, String status, int page) {
+  static ComicListResponse _mockComics(String genre, String classTag, String status, int page) {
     final base = [
       ComicItem(id: '101', title: '不后悔的第二次...', cover: 'https://picsum.photos/seed/cat1/300/400', episode: '更新至36话'),
       ComicItem(id: '102', title: '关于和皇帝秘密...', cover: 'https://picsum.photos/seed/cat2/300/400', episode: '更新至52话'),
@@ -1279,8 +1236,8 @@ class _CategoryPageState extends State<CategoryPage> {
   bool _expandedGenres = false;
 
   // 当前选中的筛选项
-  String _selectedGenre = '全部';
-  String _selectedRegion = '全部';
+  String _selectedGenre = '全部'; // 漫画分类（type）
+  String _selectedClass = '全部'; // 扩展分类（manga_class）
   String _selectedStatus = '全部';
 
   // 列表状态
@@ -1338,7 +1295,7 @@ class _CategoryPageState extends State<CategoryPage> {
     try {
       final res = await ApiService.fetchCategoryComics(
         genre: _selectedGenre,
-        region: _selectedRegion,
+        classTag: _selectedClass,
         status: _selectedStatus,
         page: 1,
       );
@@ -1367,7 +1324,7 @@ class _CategoryPageState extends State<CategoryPage> {
       final nextPage = _page + 1;
       final res = await ApiService.fetchCategoryComics(
         genre: _selectedGenre,
-        region: _selectedRegion,
+        classTag: _selectedClass,
         status: _selectedStatus,
         page: nextPage,
       );
@@ -1415,11 +1372,12 @@ class _CategoryPageState extends State<CategoryPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildGenreGrid(_meta!.genres),
                   const SizedBox(height: 6),
-                  _buildFilterRow(_meta!.regions, _selectedRegion, (val) {
-                    setState(() => _selectedRegion = val);
+                  _buildFilterRow(_meta!.classes, _selectedClass, (val) {
+                    setState(() => _selectedClass = val);
                     _refreshComics();
                   }),
                   const SizedBox(height: 10),
