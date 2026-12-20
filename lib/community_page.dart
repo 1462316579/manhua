@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'report_bottom_sheet.dart';
+import 'booklist_detail_page.dart';
+import 'mine_page.dart';
 import 'post_detail_page.dart';
 import 'select_comic_page.dart';
 
@@ -36,6 +38,7 @@ class ComicAttachment {
 
 class CommunityPost {
   final String id;
+  final String userId;
   final String userName;
   final String avatar;
   final bool isVip;
@@ -46,10 +49,15 @@ class CommunityPost {
   final int likes;
   final String attachmentType; // none | comic | list
   final ComicAttachment? comic;
+  final List<ComicAttachment> comics;
+  final String? bookListId;
   final String? bookListTitle;
+  final String? bookListCover;
+  final List<String> bookListPreviewTitles;
 
   CommunityPost({
     required this.id,
+    this.userId = '',
     required this.userName,
     required this.avatar,
     required this.isVip,
@@ -60,12 +68,21 @@ class CommunityPost {
     required this.likes,
     required this.attachmentType,
     this.comic,
+    this.comics = const [],
+    this.bookListId,
     this.bookListTitle,
+    this.bookListCover,
+    this.bookListPreviewTitles = const [],
   });
 
   factory CommunityPost.fromJson(Map<String, dynamic> json) {
+    final comics = (json['comics'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => ComicAttachment.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     return CommunityPost(
       id: json['id']?.toString() ?? '',
+      userId: (json['userId'] ?? json['user_id'] ?? '').toString(),
       userName: json['userName'] ?? '',
       avatar: json['avatar'] ?? '',
       isVip: json['isVip'] ?? false,
@@ -75,8 +92,12 @@ class CommunityPost {
       comments: json['comments'] ?? 0,
       likes: json['likes'] ?? 0,
       attachmentType: json['attachmentType'] ?? 'none',
-      comic: json['comic'] != null ? ComicAttachment.fromJson(json['comic']) : null,
-      bookListTitle: json['bookListTitle'],
+      comic: json['comic'] != null ? ComicAttachment.fromJson(Map<String, dynamic>.from(json['comic'])) : null,
+      comics: comics,
+      bookListId: json['bookListId']?.toString() ?? json['book_list_id']?.toString(),
+      bookListTitle: json['bookListTitle']?.toString(),
+      bookListCover: json['bookListCover']?.toString(),
+      bookListPreviewTitles: (json['bookListPreviewTitles'] as List? ?? []).map((e) => e.toString()).toList(),
     );
   }
 }
@@ -165,8 +186,21 @@ class CommunityApiService {
           final shareTitle = (m['share_title'] ?? '').toString();
           final sharePic = (m['share_pic'] ?? '').toString();
           final hasShare = shareTitle.isNotEmpty && sharePic.isNotEmpty;
+          final preview = (m['share_preview_titles'] as List? ?? (m['booklist_preview_titles'] as List? ?? []))
+              .map((x) => x.toString()).where((x) => x.trim().isNotEmpty).toList();
+          final comic = hasShare && shareType != 'booklist'
+              ? ComicAttachment(
+                  title: shareTitle,
+                  cover: sharePic,
+                  author: (m['share_author'] ?? '分享').toString(),
+                  tags: [
+                    if ((m['post_type_name'] ?? '').toString().isNotEmpty) (m['post_type_name'] ?? '').toString(),
+                  ],
+                )
+              : null;
           return CommunityPost(
             id: (m['post_id'] ?? m['id'] ?? '').toString(),
+            userId: (m['user_id'] ?? m['uid'] ?? '').toString(),
             userName: (m['user_name'] ?? '匿名用户').toString(),
             avatar: (m['user_avatar'] ?? '').toString(),
             isVip: false,
@@ -176,17 +210,12 @@ class CommunityApiService {
             comments: int.tryParse('${m['comment_num'] ?? 0}') ?? 0,
             likes: int.tryParse('${m['post_up'] ?? m['likes'] ?? 0}') ?? 0,
             attachmentType: hasShare ? (shareType == 'booklist' ? 'list' : 'comic') : 'none',
-            comic: hasShare && shareType != 'booklist'
-                ? ComicAttachment(
-                    title: shareTitle,
-                    cover: sharePic,
-                    author: (m['share_author'] ?? '分享').toString(),
-                    tags: [
-                      if ((m['post_type_name'] ?? '').toString().isNotEmpty) (m['post_type_name'] ?? '').toString(),
-                    ],
-                  )
-                : null,
+            comic: comic,
+            comics: comic != null ? [comic] : const [],
+            bookListId: (m['share_id'] ?? m['booklist_id'] ?? '').toString(),
             bookListTitle: hasShare && shareType == 'booklist' ? shareTitle : null,
+            bookListCover: hasShare && shareType == 'booklist' ? sharePic : null,
+            bookListPreviewTitles: preview,
           );
         }).toList();
         final total = int.tryParse('${json['total'] ?? 0}') ?? 0;
@@ -613,7 +642,16 @@ class _CommunityPageState extends State<CommunityPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _buildAvatar(post.avatar),
+              GestureDetector(
+                onTap: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => UserHomePage(
+                    profile: UserProfile(userId: post.userId, avatar: post.avatar, nickname: post.userName, level: 0, points: 0, coins: 0, inviteCode: ''),
+                    isSelf: false,
+                    viewUserId: post.userId,
+                  )));
+                },
+                child: _buildAvatar(post.avatar),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -669,7 +707,7 @@ class _CommunityPageState extends State<CommunityPage> {
             _buildComicAttachmentCard(post.comic!),
           ] else if (post.attachmentType == 'list' && post.bookListTitle != null) ...[
             const SizedBox(height: 12),
-            _buildListAttachmentCard(post.bookListTitle!),
+            _buildListAttachmentCard(post),
           ],
           const SizedBox(height: 16),
           // 底部浏览/评论/点赞
@@ -846,30 +884,108 @@ class _CommunityPageState extends State<CommunityPage> {
   }
 
   // 漫单卡片
-  Widget _buildListAttachmentCard(String title) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
-      ),
-      child: Row(
-        children: [
-          _buildDefaultEggAvatar(),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF222222),
+  Widget _buildListAttachmentCard(CommunityPost post) {
+    final cover = (post.bookListCover ?? post.avatar).trim();
+    final titles = post.bookListPreviewTitles.isNotEmpty
+        ? post.bookListPreviewTitles.take(2).toList()
+        : <String>[post.bookListTitle ?? '漫单'];
+    return GestureDetector(
+      onTap: () {
+        final id = (post.bookListId ?? '').trim();
+        if (id.isEmpty) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => BookListDetailPage(bookListId: id)),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFEEEEEE), width: 1),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 88,
+              height: 108,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 14,
+                    top: 0,
+                    child: Transform.rotate(
+                      angle: 0.02,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: cover.isNotEmpty
+                            ? Image.network(
+                                cover,
+                                width: 72,
+                                height: 102,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(width: 72, height: 102, color: const Color(0xFFE8D8C8)),
+                              )
+                            : Container(width: 72, height: 102, color: const Color(0xFFE8D8C8)),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: 4,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: [
+                          BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 6, offset: const Offset(2, 2)),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: cover.isNotEmpty
+                            ? Image.network(
+                                cover,
+                                width: 70,
+                                height: 100,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(width: 70, height: 100, color: const Color(0xFFEEEEEE)),
+                              )
+                            : Container(width: 70, height: 100, color: const Color(0xFFEEEEEE)),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          const Icon(Icons.chevron_right, color: Color(0xFF888888), size: 20),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: List.generate(titles.length, (index) {
+                  final numStr = (index + 1).toString().padLeft(2, '0');
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: index == titles.length - 1 ? 0 : 12),
+                    child: Row(
+                      children: [
+                        Text(numStr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF888888))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            titles[index],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF222222)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

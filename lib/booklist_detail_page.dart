@@ -107,7 +107,8 @@ class BookListDetailApiService {
 
 class BookListDetailPage extends StatefulWidget {
   final String bookListId;
-  const BookListDetailPage({super.key, required this.bookListId});
+  final bool readOnly;
+  const BookListDetailPage({super.key, required this.bookListId, this.readOnly = false});
 
   @override
   State<BookListDetailPage> createState() => _BookListDetailPageState();
@@ -119,6 +120,7 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
   String _error = '';
   OverlayEntry? _menuEntry;
   bool _menuOpen = false;
+  bool _isFavorited = false;
 
   @override
   void initState() {
@@ -323,18 +325,21 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 IconButton(icon: const Icon(Icons.chevron_left, color: Colors.white, size: 30), onPressed: () => Navigator.pop(context, true)),
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: GestureDetector(
-                                    onTap: _toggleMoreMenu,
-                                    child: Container(
-                                      width: 34, height: 34,
-                                      decoration: BoxDecoration(color: _menuOpen ? Colors.black26 : Colors.transparent, shape: BoxShape.circle),
-                                      alignment: Alignment.center,
-                                      child: const Icon(Icons.more_vert, color: Colors.white, size: 22),
+                                if (!widget.readOnly)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: GestureDetector(
+                                      onTap: _toggleMoreMenu,
+                                      child: Container(
+                                        width: 34, height: 34,
+                                        decoration: BoxDecoration(color: _menuOpen ? Colors.black26 : Colors.transparent, shape: BoxShape.circle),
+                                        alignment: Alignment.center,
+                                        child: const Icon(Icons.more_vert, color: Colors.white, size: 22),
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  )
+                                else
+                                  const SizedBox(width: 42, height: 34),
                               ],
                             ),
                             const SizedBox(height: 14),
@@ -357,6 +362,34 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
                                 ],
                               ),
                             ),
+                            if (widget.readOnly) ...[
+                              const Spacer(),
+                              Padding(
+                                padding: const EdgeInsets.only(right: 16, bottom: 8),
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: GestureDetector(
+                                    onTap: () => setState(() => _isFavorited = !_isFavorited),
+                                    child: Container(
+                                      height: 32,
+                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF5C644),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(_isFavorited ? Icons.favorite : Icons.favorite_border, size: 15, color: Colors.white),
+                                          const SizedBox(width: 4),
+                                          Text(_isFavorited ? '已收藏' : '收藏', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.white)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -379,9 +412,9 @@ class _BookListDetailPageState extends State<BookListDetailPage> {
                                 padding: const EdgeInsets.symmetric(horizontal: 16),
                                 physics: const BouncingScrollPhysics(),
                                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 14, childAspectRatio: 0.56),
-                                itemCount: _detail!.comics.length + 1,
+                                itemCount: _detail!.comics.length + (widget.readOnly ? 0 : 1),
                                 itemBuilder: (context, index) {
-                                  if (index == _detail!.comics.length) return _buildAddComicCard();
+                                  if (!widget.readOnly && index == _detail!.comics.length) return _buildAddComicCard();
                                   final comic = _detail!.comics[index];
                                   return Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,

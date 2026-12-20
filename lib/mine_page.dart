@@ -1139,7 +1139,9 @@ class UserMomentApiService {
 
 class UserHomePage extends StatefulWidget {
   final UserProfile profile;
-  const UserHomePage({super.key, required this.profile});
+  final bool isSelf;
+  final String? viewUserId;
+  const UserHomePage({super.key, required this.profile, this.isSelf = true, this.viewUserId});
 
   @override
   State<UserHomePage> createState() => _UserHomePageState();
@@ -1201,8 +1203,11 @@ class _UserHomePageState extends State<UserHomePage> {
     if (_loadingBooklists) return;
     setState(() => _loadingBooklists = true);
     try {
+      final qp = <String, String>{'page': '1', 'limit': '50'};
+      final viewUid = (widget.viewUserId ?? '').trim();
+      if (!widget.isSelf && viewUid.isNotEmpty) qp['user_id'] = viewUid;
       final res = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/v1/user/booklist/list?page=1&limit=50'),
+        Uri.parse('${ApiConfig.baseUrl}/v1/user/booklist/list').replace(queryParameters: qp),
         headers: {'Authorization': 'Bearer ${ApiConfig.authToken}'},
       ).timeout(const Duration(seconds: 8));
       final json = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
@@ -1331,37 +1336,38 @@ class _UserHomePageState extends State<UserHomePage> {
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     const SizedBox(height: 10),
-                    GestureDetector(
-                      onTap: () async {
-                        final changed = await Navigator.push<bool>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => PersonalInfoPage(
-                              nickname: widget.profile.nickname,
-                              avatar: widget.profile.avatar,
+                    if (widget.isSelf)
+                      GestureDetector(
+                        onTap: () async {
+                          final changed = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => PersonalInfoPage(
+                                nickname: widget.profile.nickname,
+                                avatar: widget.profile.avatar,
+                              ),
                             ),
+                          );
+                          if (changed == true && mounted) {
+                            Navigator.pop(context, true);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.35),
+                            borderRadius: BorderRadius.circular(18),
                           ),
-                        );
-                        if (changed == true && mounted) {
-                          Navigator.pop(context, true);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.35),
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.edit, size: 14, color: Colors.white),
-                            SizedBox(width: 4),
-                            Text('编辑个人信息', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                          ],
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.edit, size: 14, color: Colors.white),
+                              SizedBox(width: 4),
+                              Text('编辑个人信息', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1388,7 +1394,7 @@ class _UserHomePageState extends State<UserHomePage> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  if (_mainTab == 0) _buildBookSubTabs(),
+                  if (_mainTab == 0 && widget.isSelf) _buildBookSubTabs(),
                   Expanded(child: _buildTabContent()),
                 ],
               ),
@@ -1495,36 +1501,39 @@ class _UserHomePageState extends State<UserHomePage> {
     // 创建漫单
     return Column(
       children: [
-        const SizedBox(height: 22),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () async {
-              final created = await Navigator.push<bool>(
-                context,
-                MaterialPageRoute(builder: (_) => const CreateBookListPage()),
-              );
-              if (created == true && mounted) {
-                _loadedBooklists = false;
-                _loadMyBooklists();
-              }
-            },
-            child: Row(
-              children: [
-                Container(
-                  width: 62,
-                  height: 62,
-                  decoration: BoxDecoration(color: const Color(0xFFEEEEEE), borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.add, size: 30, color: Color(0xFF666666)),
-                ),
-                const SizedBox(width: 14),
-                const Text('新建漫单', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666))),
-              ],
+        if (widget.isSelf) ...[
+          const SizedBox(height: 22),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () async {
+                final created = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CreateBookListPage()),
+                );
+                if (created == true && mounted) {
+                  _loadedBooklists = false;
+                  _loadMyBooklists();
+                }
+              },
+              child: Row(
+                children: [
+                  Container(
+                    width: 62,
+                    height: 62,
+                    decoration: BoxDecoration(color: const Color(0xFFEEEEEE), borderRadius: BorderRadius.circular(10)),
+                    child: const Icon(Icons.add, size: 30, color: Color(0xFF666666)),
+                  ),
+                  const SizedBox(width: 14),
+                  const Text('新建漫单', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF666666))),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 18),
+          const SizedBox(height: 18),
+        ] else
+          const SizedBox(height: 8),
         Expanded(
           child: _loadingBooklists
               ? const Center(child: CircularProgressIndicator(color: Color(0xFFF5C644)))
@@ -1550,9 +1559,9 @@ class _UserHomePageState extends State<UserHomePage> {
                             onTap: () async {
                               final changed = await Navigator.push<bool>(
                                 context,
-                                MaterialPageRoute(builder: (_) => BookListDetailPage(bookListId: id)),
+                                MaterialPageRoute(builder: (_) => BookListDetailPage(bookListId: id, readOnly: !widget.isSelf)),
                               );
-                              if (changed == true && mounted) {
+                              if (changed == true && mounted && widget.isSelf) {
                                 _loadedBooklists = false;
                                 _loadMyBooklists();
                               }
@@ -1680,7 +1689,8 @@ class _UserHomePageState extends State<UserHomePage> {
                   ],
                 ),
               ),
-              MomentDeleteMenuButton(onDelete: () => _deleteMoment(item)),
+              if (widget.isSelf)
+                MomentDeleteMenuButton(onDelete: () => _deleteMoment(item)),
             ],
           ),
           const SizedBox(height: 12),
