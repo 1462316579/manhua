@@ -193,6 +193,7 @@ class ApiService {
     return list
         .whereType<Map>()
         .map((e) => ComicItem.fromJson(Map<String, dynamic>.from(e)))
+        .where((c) => c.id.isNotEmpty && c.title.isNotEmpty && c.cover.isNotEmpty)
         .toList();
   }
 
@@ -240,8 +241,14 @@ class ApiService {
       if (bannerRes.statusCode == 200) {
         final bannerJson = jsonDecode(utf8.decode(bannerRes.bodyBytes)) as Map<String, dynamic>;
         final raw = (bannerJson['list'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-        // 仅当存在真正的推荐9(level=9)数据时才显示轮播图
-        final level9 = raw.where((m) => '${m['manga_level'] ?? m['level'] ?? ''}' == '9').toList();
+        // 仅当存在真正的推荐9(level=9)数据时才显示轮播图（且数据有效）
+        final level9 = raw.where((m) {
+          final level = '${m['manga_level'] ?? m['level'] ?? ''}' == '9';
+          final id = (m['manga_id'] ?? m['vod_id'] ?? m['id'] ?? '').toString().trim();
+          final name = (m['manga_name'] ?? m['vod_name'] ?? m['name'] ?? '').toString().trim();
+          final cover = (m['manga_pic'] ?? m['vod_pic'] ?? m['cover'] ?? '').toString().trim();
+          return level && id.isNotEmpty && name.isNotEmpty && cover.isNotEmpty;
+        }).toList();
         if (level9.isNotEmpty) {
           final m = level9.first;
           final b = ComicItem.fromJson(m);
