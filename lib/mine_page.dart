@@ -13,6 +13,7 @@ import 'feedback_page.dart';
 import 'personal_info_page.dart';
 import 'create_booklist_page.dart';
 import 'booklist_detail_page.dart';
+import 'my_messages_page.dart';
 
 // ============================================================================
 // 1. 数据模型
@@ -486,7 +487,9 @@ class _MinePageState extends State<MinePage> {
                         Navigator.push(context, MaterialPageRoute(builder: (_) => const TaskCenterPage()));
                       }),
                       _buildDivider(dividerColor),
-                      _buildMenuItem('我的消息', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor),
+                      _buildMenuItem('我的消息', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMessagesPage()));
+                      }),
                       _buildDivider(dividerColor),
                       _buildMenuItem('意见反馈', titleColor: titleColor, subColor: subColor, arrowColor: arrowColor, onTap: () {
                         Navigator.push(context, MaterialPageRoute(builder: (_) => const FeedbackPage()));
